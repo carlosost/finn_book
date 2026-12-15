@@ -27,14 +27,6 @@ def free_port():
         return probe.getsockname()[1]
 
 
-@pytest.fixture(scope="session")
-def browser():
-    with playwright.sync_playwright() as runner:
-        chromium = runner.chromium.launch()
-        yield chromium
-        chromium.close()
-
-
 @pytest.fixture
 def start(tmp_path):
     running = []

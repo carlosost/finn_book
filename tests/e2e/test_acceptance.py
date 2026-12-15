@@ -96,71 +96,69 @@ def settle(page):
     page.wait_for_timeout(700)
 
 
-def test_v4_a_months_session_survives_losing_the_database(serve, tmp_path):
+def test_v4_a_months_session_survives_losing_the_database(serve, browser, tmp_path):
     # A space in the path, like ~/Library/Application Support.
     data = tmp_path / "Application Support" / "MyBudget"
     server = serve(data)
     ago = lambda days: (date.today() - timedelta(days=days)).isoformat()  # noqa: E731, DTZ011
-    with playwright.sync_playwright() as runner:
-        browser = runner.chromium.launch()
-        page = browser.new_page()
-        page.set_default_timeout(15_000)
-        page.goto(f"{server.url}/configuracoes")
-        expect(page.locator("#opening-amount")).to_be_visible()
+    page = browser.new_page()
+    page.set_default_timeout(15_000)
+    page.goto(f"{server.url}/configuracoes")
+    expect(page.locator("#opening-amount")).to_be_visible()
+    settle(page)
+    page.locator("#opening-amount").fill("12.345,67")
+    page.locator("#opening-date").fill(ago(30))
+    page.locator("#opening-save").click()
+    expect(page.locator("#notices")).to_contain_text("salvo")
+    settle(page)
+
+    page.goto(f"{server.url}/lancamentos")
+    expect(page.locator("#entries-grid")).to_be_visible()
+    settle(page)
+    month = [
+        ("income", "8.500,00", 28),
+        ("expense", "2.200,00", 26),
+        ("expense", "432,19", 20),
+        ("income", "15,37", 9),
+        ("expense", "4,90", 8),
+    ]
+    for kind, amount, days in month:
+        page.locator(f"#new-{kind}").click()
+        expect(page.locator("#entry-modal")).to_be_visible()
+        expect(page.locator("#entry-date")).not_to_have_value("")
         settle(page)
-        page.locator("#opening-amount").fill("12.345,67")
-        page.locator("#opening-date").fill(ago(30))
-        page.locator("#opening-save").click()
-        expect(page.locator("#notices")).to_contain_text("salvo")
+        page.locator("#entry-amount").fill(amount)
+        page.locator("#entry-date").fill(ago(days))
+        page.locator("#entry-amount").press("Enter")
+        expect(page.locator("#entry-modal")).to_have_count(0)
         settle(page)
 
-        page.goto(f"{server.url}/lancamentos")
-        expect(page.locator("#entries-grid")).to_be_visible()
-        settle(page)
-        month = [
-            ("income", "8.500,00", 28),
-            ("expense", "2.200,00", 26),
-            ("expense", "432,19", 20),
-            ("income", "15,37", 9),
-            ("expense", "4,90", 8),
-        ]
-        for kind, amount, days in month:
-            page.locator(f"#new-{kind}").click()
-            expect(page.locator("#entry-modal")).to_be_visible()
-            expect(page.locator("#entry-date")).not_to_have_value("")
-            settle(page)
-            page.locator("#entry-amount").fill(amount)
-            page.locator("#entry-date").fill(ago(days))
-            page.locator("#entry-amount").press("Enter")
-            expect(page.locator("#entry-modal")).to_have_count(0)
-            settle(page)
+    page.goto(f"{server.url}/investimentos")
+    expect(page.locator("#tab-trading")).to_be_visible()
+    settle(page)
+    page.locator("#tab-trading").click()
+    page.locator("#trade-new").click()
+    expect(page.locator("#trade-date")).not_to_have_value("")
+    settle(page)
+    for field, value in (("ticker", "PETR4F"), ("quantity", "37"), ("price", "31,47"), ("date", ago(7))):
+        page.locator(f"#trade-{field}").fill(value)
+    page.locator("#trade-price").press("Enter")
+    expect(page.locator("#trade-grid")).to_contain_text("PETR4")
+    settle(page)
 
-        page.goto(f"{server.url}/investimentos")
-        expect(page.locator("#tab-trading")).to_be_visible()
-        settle(page)
-        page.locator("#tab-trading").click()
-        page.locator("#trade-new").click()
-        expect(page.locator("#trade-date")).not_to_have_value("")
-        settle(page)
-        for field, value in (("ticker", "PETR4F"), ("quantity", "37"), ("price", "31,47"), ("date", ago(7))):
-            page.locator(f"#trade-{field}").fill(value)
-        page.locator("#trade-price").press("Enter")
-        expect(page.locator("#trade-grid")).to_contain_text("PETR4")
-        settle(page)
+    server.send()  # straight away: no time for the periodic backup
+    lose_and_recover(data)
 
-        server.send()  # straight away: no time for the periodic backup
-        lose_and_recover(data)
-
-        database = data / "finn_book.db"
-        assert (count(database, "entry"), count(database, "trade"), count(database, "cash_opening")) == (5, 1, 1)
-        cash = 1_234_567 + 850_000 - 220_000 - 43_219 + 1_537 - 490 - 37 * 3147
-        again = serve(data)
-        page.goto(again.url)
-        tiles = page.locator("#dash-position .tile")
-        expect(tiles.filter(has_text="Saldo em caixa")).to_contain_text(brl(cash))
-        expect(tiles.filter(has_text="Caixa + carteira")).to_contain_text(brl(cash + 37 * 3147))
-        settle(page)
-        browser.close()
+    database = data / "finn_book.db"
+    assert (count(database, "entry"), count(database, "trade"), count(database, "cash_opening")) == (5, 1, 1)
+    cash = 1_234_567 + 850_000 - 220_000 - 43_219 + 1_537 - 490 - 37 * 3147
+    again = serve(data)
+    page.goto(again.url)
+    tiles = page.locator("#dash-position .tile")
+    expect(tiles.filter(has_text="Saldo em caixa")).to_contain_text(brl(cash))
+    expect(tiles.filter(has_text="Caixa + carteira")).to_contain_text(brl(cash + 37 * 3147))
+    settle(page)
+    page.close()
 
 
 def add_category(data):
@@ -201,14 +199,12 @@ def test_v4_a_crash_loses_at_most_a_minute(serve, tmp_path):
     assert has_category(data)
 
 
-def test_v4_failed_backup_is_shown_in_the_app(serve, tmp_path):
+def test_v4_failed_backup_is_shown_in_the_app(serve, browser, tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     (data / "backups").write_text("a file where the folder should be")
     server = serve(data)
-    with playwright.sync_playwright() as runner:
-        browser = runner.chromium.launch()
-        page = browser.new_page()
-        page.goto(server.url)
-        expect(page.locator("#backup-alert")).to_contain_text("backup", timeout=15_000)
-        browser.close()
+    page = browser.new_page()
+    page.goto(server.url)
+    expect(page.locator("#backup-alert")).to_contain_text("backup", timeout=15_000)
+    page.close()
