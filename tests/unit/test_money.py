@@ -10,7 +10,9 @@ from finn_book.domain.money import (
     MAX_CENTS,
     format_brl,
     format_decimal_input,
+    format_percent,
     format_price,
+    format_quantity,
     parse_brl,
     parse_price,
     parse_quantity,
@@ -95,3 +97,10 @@ def test_prices_and_quantities():
     for bad in ("1,5", "0", "-1", None, True, 0):
         with pytest.raises(ValidationError):
             parse_quantity(bad)
+
+
+def test_percent_and_quantity_format():
+    assert format_percent(1234.5) == "+1.234,50%"
+    assert format_percent(-0.5) == "-0,50%"
+    assert format_percent(-0.001) == "0,00%"
+    assert format_quantity(1234) == "1.234"

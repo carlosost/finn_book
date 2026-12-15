@@ -1,0 +1,89 @@
+ticker,sector,weight
+WEGE3,Bens Indls,2.665
+EMBR3,Bens Indls,0.620
+AZUL4,Bens Indls,0.151
+CCRO3,Bens Indls,0.587
+ECOR3,Bens Indls,0.063
+GOLL4,Bens Indls,0.063
+RAIL3,Bens Indls,1.117
+BRFS3,Cons N Básico,0.362
+JBSS3,Cons N Básico,1.120
+MRFG3,Cons N Básico,0.110
+BEEF3,Cons N Básico,0.180
+SMTO3,Cons N Básico,0.213
+ABEV3,Cons N Cíclico,2.954
+ASAI3,Cons N Cíclico,0.913
+CRFB3,Cons N Cíclico,0.394
+PCAR3,Cons N Cíclico,0.150
+NTCO3,Cons N Cíclico,0.640
+RAIZ4,Cons N Cíclico,0.202
+SLCE3,Cons N Cíclico,0.261
+ARZZ3,Consumo Cíclico,0.246
+SOMA3,Consumo Cíclico,0.221
+LREN3,Consumo Cíclico,0.975
+MGLU3,Consumo Cíclico,0.601
+PETZ3,Consumo Cíclico,0.115
+VIIA3,Consumo Cíclico,0.169
+ALPA4,Consumo Cíclico,0.102
+CYRE3,Consumo Cíclico,0.217
+EZTC3,Consumo Cíclico,0.065
+MRVE3,Consumo Cíclico,0.098
+CVCB3,Consumo Cíclico,0.055
+COGN3,Diversos,0.206
+RENT3,Diversos,2.301
+YDUQ3,Diversos,0.132
+ALSO3,Financeiro e Outros,0.302
+IGTI11,Financeiro e Outros,0.212
+MULT3,Financeiro e Outros,0.332
+BPAN4,Financeiro e Outros,0.094
+BBDC3,Financeiro e Outros,0.916
+BBDC4,Financeiro e Outros,3.421
+BBAS3,Financeiro e Outros,3.003
+BPAC11,Financeiro e Outros,1.332
+ITSA4,Financeiro e Outros,2.337
+ITUB4,Financeiro e Outros,6.487
+SANB11,Financeiro e Outros,0.534
+BBSE3,Financeiro e Outros,1.264
+B3SA3,Financeiro e Outros,3.647
+CIEL3,Financeiro e Outros,0.307
+DXCO3,Mats Básicos,0.099
+KLBN11,Mats Básicos,0.720
+SUZB3,Mats Básicos,1.766
+BRAP4,Mats Básicos,0.378
+CMIN3,Mats Básicos,0.285
+VALE3,Mats Básicos,15.430
+BRKM5,Mats Básicos,0.306
+GGBR4,Mats Básicos,1.621
+GOAU4,Mats Básicos,0.436
+CSNA3,Mats Básicos,0.527
+USIM5,Mats Básicos,0.198
+RRRP3,Petróleo,0.458
+CSAN3,Petróleo,0.960
+PETR3,Petróleo,5.489
+PETR4,Petróleo,6.389
+PRIO3,Petróleo,1.879
+UGPA3,Petróleo,0.739
+VBBR3,Petróleo,0.899
+HYPE3,Saúde,0.955
+RADL3,Saúde,1.487
+FLRY3,Saúde,0.267
+HAPV3,Saúde,1.059
+QUAL3,Saúde,0.079
+RDOR3,Saúde,1.707
+LWSA3,Tec.Informação,0.119
+CASH3,Tec.Informação,0.033
+TOTS3,Tec.Informação,0.820
+VIVT3,Telecomunicação,0.866
+TIMS3,Telecomunicação,0.478
+SBSP3,Utilidade Públ,0.944
+CMIG4,Utilidade Públ,0.828
+CPLE6,Utilidade Públ,0.610
+CPFE3,Utilidade Públ,0.304
+ELET3,Utilidade Públ,3.628
+ELET6,Utilidade Públ,0.567
+ENBR3,Utilidade Públ,0.257
+ENGI11,Utilidade Públ,0.529
+ENEV3,Utilidade Públ,0.966
+EGIE3,Utilidade Públ,0.508
+EQTL3,Utilidade Públ,1.542
+TAEE11,Utilidade Públ,0.412
