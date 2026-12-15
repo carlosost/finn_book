@@ -1,0 +1,9 @@
+# Allow-list: nothing personal can slip into the image.
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+**/__pycache__
+**/*.py[cod]
+**/*.db

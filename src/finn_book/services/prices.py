@@ -21,6 +21,7 @@ from finn_book.services.trades import check_timeline
 log = logging.getLogger(__name__)
 MAX_CLOSE_E6 = MAX_PRICE_E6 * 10
 SAME_EVENT_WINDOW = timedelta(days=10)
+CENT_E6 = 10_000
 
 
 @dataclass(frozen=True)
@@ -180,12 +181,17 @@ def refresh_quotes(db: Database, provider: QuoteProvider) -> list[RefreshResult]
     return results
 
 
+def _to_tick(price_e6: Fraction) -> int:
+    """B3 trades in centavos; anything finer is float noise from the provider (47.400002)."""
+    return round(price_e6 / CENT_E6) * CENT_E6 if price_e6 >= CENT_E6 else round(price_e6)
+
+
 def _store(db: Database, epoch: str, asset_id: int, quotes: Quotes, start: date, end: date) -> int:
     splits = [split for split in quotes.splits if start <= split.ex_date <= end]
     nominal: dict[date, int] = {}
     for day, close in quotes.closes:
         if start <= day <= end:
-            value = round(unadjust(close, day, splits) * Fraction(1_000_000))
+            value = _to_tick(unadjust(close, day, splits) * Fraction(1_000_000))
             if not 0 < value <= MAX_CLOSE_E6:
                 raise QuoteError("Cotação fora do intervalo aceito. Nada foi alterado.")
             nominal[day] = value

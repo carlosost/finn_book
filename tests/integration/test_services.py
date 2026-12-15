@@ -376,3 +376,9 @@ def test_restore_invalidates_references(db, tmp_path):
     backup.restore(db, content, tmp_path)
     with pytest.raises(ConflictError):
         entries.update_entry(db, seen, entry(db, 7))
+
+
+def test_refresh_removes_float_noise(db):
+    trade(db)
+    prices.refresh_quotes(db, Fake([(d(0), Fraction("47.400002"))]))
+    assert [p.close_e6 for p in prices.list_prices(db, asset_id(db, "PETR4"))] == [47_400_000]

@@ -30,7 +30,8 @@ def _quotes(ctx: Context) -> html.Section:
     if ctx.provider:
         text = (
             f"Busca no {ctx.provider.name}, fonte não oficial e para uso pessoal. "
-            "Os tickers da sua carteira são enviados a esse serviço, só quando você clica."
+            "Os tickers da sua carteira são enviados a esse serviço, só quando você clica. "
+            "Preços anteriores a subscrições e cisões podem sair diferentes do negociado."
         )
     else:
         text = (

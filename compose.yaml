@@ -1,0 +1,24 @@
+name: finn-book
+
+services:
+  app:
+    build: .
+    image: finn-book:local
+    init: true
+    environment:
+      FINN_PUBLIC_PORT: "${PORT:-8050}"
+    ports:
+      # Loopback only: there is no login.
+      - "127.0.0.1:${PORT:-8050}:8050"
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
+volumes:
+  data:

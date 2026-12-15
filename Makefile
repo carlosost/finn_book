@@ -1,0 +1,102 @@
+# MyBudget. `make` lists every target.
+
+PORT      ?= 8050
+PY        := .venv/bin/python
+RUN_DIR   := .run
+PID_FILE  := $(RUN_DIR)/server.pid
+LOG_FILE  := $(RUN_DIR)/server.log
+COMPOSE   := PORT=$(PORT) docker compose
+# True only while the recorded pid is alive AND is this app, so a recycled pid is never killed.
+RUNNING    = [ -f $(PID_FILE) ] && ps -p "$$(cat $(PID_FILE))" -o command= 2>/dev/null | grep -q -- '-m finn_book'
+
+.DEFAULT_GOAL := help
+.PHONY: help sync serve serve-quotes start stop status logs demo backup restore \
+        lint fmt typecheck test e2e e2e-install audit check docker-up docker-down docker-logs docker-backup clean
+
+help: ## Lista os alvos disponíveis
+	@grep -hE '^[a-z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+
+$(PY):
+	uv sync --locked
+
+sync: ## Instala as dependências exatas do uv.lock
+	uv sync --locked
+
+serve: $(PY) ## Inicia o app em primeiro plano (Ctrl-C para parar)
+	$(PY) -m finn_book serve --port $(PORT)
+
+serve-quotes: ## Inicia com o botão de cotações do Yahoo habilitado
+	uv sync --locked --extra quotes
+	$(PY) -m finn_book serve --port $(PORT) --quotes
+
+start: $(PY) ## Inicia em segundo plano (pid e log em .run/)
+	@mkdir -p $(RUN_DIR)
+	@if $(RUNNING); then echo "já está rodando (pid $$(cat $(PID_FILE)))"; exit 1; fi
+	@nohup $(PY) -m finn_book serve --port $(PORT) > $(LOG_FILE) 2>&1 & echo $$! > $(PID_FILE)
+	@sleep 2
+	@if $(RUNNING); then echo "MyBudget em http://127.0.0.1:$(PORT)"; \
+	else echo "não iniciou:"; tail -5 $(LOG_FILE); rm -f $(PID_FILE); exit 1; fi
+
+stop: ## Para só o processo iniciado por `make start`
+	@if $(RUNNING); then kill "$$(cat $(PID_FILE))" && echo "parado"; else echo "nada iniciado por make start"; fi
+	@rm -f $(PID_FILE)
+
+status: ## Mostra se o app de `make start` está rodando
+	@if $(RUNNING); then echo "rodando (pid $$(cat $(PID_FILE)))"; else echo "parado"; fi
+
+logs: ## Acompanha o log do segundo plano
+	@tail -f $(LOG_FILE)
+
+demo: $(PY) ## Carrega a demonstração (só em banco vazio)
+	$(PY) -m finn_book demo
+
+backup: $(PY) ## Cria um backup em data/backups/
+	$(PY) -m finn_book backup
+
+restore: $(PY) ## Restaura: make restore FILE=caminho.db
+	@test -n "$(FILE)" || { echo "use: make restore FILE=caminho.db"; exit 1; }
+	$(PY) -m finn_book restore "$(FILE)" --yes
+
+lint: $(PY) ## Ruff (lint e formato)
+	$(PY) -m ruff check .
+	$(PY) -m ruff format --check src tests
+
+fmt: $(PY) ## Formata e corrige o que é seguro
+	$(PY) -m ruff check --fix .
+	$(PY) -m ruff format src tests
+
+typecheck: $(PY) ## Mypy estrito
+	$(PY) -m mypy
+
+test: $(PY) ## Testes com cobertura mínima de 90% em domínio e serviços
+	$(PY) -m pytest -q --cov=finn_book.domain --cov=finn_book.services --cov-fail-under=90 --cov-report=term
+
+e2e-install: $(PY) ## Baixa o Chromium dos testes de navegador
+	$(PY) -m playwright install --only-shell chromium
+
+e2e: $(PY) ## Testes em navegador real
+	$(PY) -m pytest -q -m e2e
+
+audit: $(PY) ## Vulnerabilidades conhecidas nas versões travadas
+	@mkdir -p $(RUN_DIR)
+	@uv export --locked --all-extras --all-groups --no-emit-project --format requirements-txt -q -o $(RUN_DIR)/audit.txt
+	$(PY) -m pip_audit --disable-pip --require-hashes -r $(RUN_DIR)/audit.txt --progress-spinner off
+
+check: lint typecheck test audit ## Tudo que precisa passar antes de um commit
+
+docker-up: ## Sobe o container, com os dados em um volume
+	$(COMPOSE) up --build --detach --wait
+	@echo "MyBudget em http://127.0.0.1:$(PORT)"
+
+docker-down: ## Remove o container (o volume de dados fica)
+	$(COMPOSE) down
+
+docker-logs: ## Acompanha o log do container
+	$(COMPOSE) logs -f
+
+docker-backup: ## Cria um backup dentro do volume
+	$(COMPOSE) exec app finn-book backup
+
+clean: ## Remove caches (nunca toca em data/)
+	rm -rf .ruff_cache .pytest_cache .mypy_cache .hypothesis .coverage
+	find src tests -type d -name __pycache__ -prune -exec rm -rf {} +
