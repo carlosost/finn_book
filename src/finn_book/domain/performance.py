@@ -52,20 +52,39 @@ class Holding:
         quantity = self.timeline.at(day).quantity
         return quantity * self.mark(day) * CENTS_PER_E6 if quantity else Fraction(0)
 
-    def value_before_buys(self, day: date) -> Fraction:
-        """What the shares held overnight were worth when that day's purchases were made."""
+    def overnight(self, day: date) -> Fraction:
+        """Shares held from the day before, in `day`'s shares, fractions included."""
         held = Fraction(self.timeline.at(day - timedelta(days=1)).quantity)
-        if not held:
-            return held
         for split in self.splits:
             if split.ex_date == day:
                 held *= split.ratio
-        buys = [t for t in self.trades if t.date == day and t.side is Side.BUY]
-        if buys:
-            price = Fraction(sum(t.quantity * t.price_e6 for t in buys), sum(t.quantity for t in buys))
-        else:
-            price = self.mark(day)
-        return held * price * CENTS_PER_E6
+        return held
+
+    def _average_price(self, day: date, side: Side) -> tuple[int, Fraction]:
+        found = [t for t in self.trades if t.date == day and t.side is side]
+        quantity = sum(t.quantity for t in found)
+        if not quantity:
+            return 0, Fraction(0)
+        return quantity, Fraction(sum(t.quantity * t.price_e6 for t in found), quantity)
+
+    def value_before_buys(self, day: date) -> Fraction:
+        """What the shares held overnight were worth when that day's purchases were made."""
+        held = self.overnight(day)
+        if not held:
+            return held
+        bought, buy_price = self._average_price(day, Side.BUY)
+        if bought:
+            return held * buy_price * CENTS_PER_E6
+        sold, sell_price = self._average_price(day, Side.SELL)
+        leaving = min(Fraction(sold), held)
+        return (leaving * sell_price + (held - leaving) * self.mark(day)) * CENTS_PER_E6
+
+    def recyclable(self, day: date) -> Fraction:
+        """Proceeds from overnight shares, which may have paid for the same day's purchases."""
+        sold, price = self._average_price(day, Side.SELL)
+        if not sold:
+            return Fraction(0)
+        return min(Fraction(sold), self.overnight(day)) * price * CENTS_PER_E6
 
     def flows(self) -> tuple[dict[date, Fraction], dict[date, Fraction]]:
         money_in: dict[date, Fraction] = defaultdict(Fraction)
@@ -73,10 +92,12 @@ class Holding:
         for trade in self.trades:
             (money_in if trade.side is Side.BUY else money_out)[trade.date] += trade.value
         for split in self.splits:
-            if split.cash_in_lieu_cents:
-                held = self.timeline.at(split.ex_date - timedelta(days=1)).quantity
-                if (held * split.ratio).denominator != 1:
-                    money_out[split.ex_date] += split.cash_in_lieu_cents
+            held = self.overnight(split.ex_date)
+            fraction = held - held.numerator // held.denominator
+            if fraction:
+                # Cash not informed yet: the fraction left at market price, it was not lost.
+                at_market = fraction * self.mark(split.ex_date) * CENTS_PER_E6
+                money_out[split.ex_date] += split.cash_in_lieu_cents or at_market
         return money_in, money_out
 
 
@@ -85,7 +106,8 @@ def time_weighted_index(holdings: Sequence[Holding]) -> Series:
 
     A day with purchases is two periods, so new money never dilutes the gain already made:
     up to the purchase, (held shares at the purchase price) / (previous close), and after it,
-    (close + sells) / (held shares at the purchase price + buys).
+    (close + sells) / (held shares at the purchase price + buys). Sale proceeds that paid for
+    purchases on the same day are not new capital and are taken out of both sides.
     """
     money_in: dict[date, Fraction] = defaultdict(Fraction)
     money_out: dict[date, Fraction] = defaultdict(Fraction)
@@ -107,14 +129,17 @@ def time_weighted_index(holdings: Sequence[Holding]) -> Series:
     for day in sorted(d for d in days if d >= start):
         value = sum((holding.value(day) for holding in holdings), Fraction(0))
         base = previous
-        bought = money_in.get(day)
+        bought, paid = money_in.get(day, Fraction(0)), money_out.get(day, Fraction(0))
         if bought and previous:
             before = sum((holding.value_before_buys(day) for holding in holdings), Fraction(0))
             index *= float(before / previous)
             base = before
-        base += bought or 0
+            recycled = min(bought, sum((holding.recyclable(day) for holding in holdings), Fraction(0)))
+            bought -= recycled
+            paid -= recycled
+        base += bought
         if base:
-            index *= float((value + money_out.get(day, 0)) / base)
+            index *= float((value + paid) / base)
         series.append((day, index))
         previous = value
     return series

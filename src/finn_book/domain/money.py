@@ -6,7 +6,7 @@ ambiguous input such as `1000.50` is rejected instead of guessed.
 """
 
 import re
-from decimal import ROUND_HALF_EVEN, Decimal
+from decimal import Decimal
 from fractions import Fraction
 
 from finn_book.domain.errors import ValidationError
@@ -42,6 +42,14 @@ def _check_range(value: int, maximum: int, label: str) -> int:
 
 def parse_brl(text: str | None) -> int:
     return _check_range(_parse(text, 2, "o valor"), MAX_CENTS, "valor")
+
+
+def parse_optional_brl(text: str | None) -> int:
+    """An optional amount: blank and zero both mean none."""
+    if not (text or "").strip():
+        return 0
+    value = _parse(text, 2, "o valor")
+    return value if value == 0 else _check_range(value, MAX_CENTS, "valor")
 
 
 def parse_price(text: str | None) -> int:
@@ -89,7 +97,6 @@ def format_quantity(quantity: int) -> str:
 
 
 def format_percent(value: float) -> str:
-    rounded = Decimal(str(value)).quantize(Decimal("0.01"), ROUND_HALF_EVEN)
-    if rounded == 0:
+    if round(value, 2) == 0:
         return "0,00%"
-    return f"{rounded:+,.2f}%".translate(str.maketrans(",.", ".,"))
+    return f"{value:+,.2f}%".translate(str.maketrans(",.", ".,"))

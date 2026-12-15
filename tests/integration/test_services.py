@@ -265,11 +265,11 @@ def test_trade_edit_delete_and_double_submit(db, epoch):
 def test_manual_prices(db, epoch):
     trade(db)
     asset = asset_id(db, "PETR4")
-    prices.set_price(db, epoch, asset, DAY, 11_000_000)
+    prices.set_price(db, epoch, asset, DAY, 12_000_000)
     prices.set_price(db, epoch, asset, DAY, 12_000_000)
     assert [p.close_e6 for p in prices.list_prices(db, asset)] == [12_000_000]
     assert portfolio.market_value(db) == 120_000
-    prices.delete_price(db, epoch, asset, DAY)
+    prices.delete_price(db, epoch, asset, DAY, 12_000_000)
     assert prices.list_prices(db, None) == []
     for args in ((None, DAY, 1), (asset, dates.today() + timedelta(days=1), 1), (asset, DAY, 0)):
         with pytest.raises(ValidationError):
@@ -283,7 +283,7 @@ def test_manual_splits(db, epoch):
     prices.add_split(db, epoch, asset, when, 2, 1)
     trade(db, side=Side.SELL, qty=200, day=when)
     with pytest.raises(ValidationError):
-        prices.delete_split(db, epoch, asset, when)
+        prices.delete_split(db, epoch, asset, when, (2, 1, 0))
     assert len(prices.list_splits(db)) == 1
     bad = [
         (asset, when, 3, 1),
@@ -335,10 +335,10 @@ def test_refresh_keeps_manual_prices_and_is_repeatable(db, epoch):
     assert {p.date: p.close_e6 for p in prices.list_prices(db, asset)} == {d(0): 10_000_000, d(1): 99_000_000}
 
 
-def test_refresh_does_not_duplicate_a_manual_split(db, epoch):
+def test_refresh_keeps_a_manual_split_on_the_same_day(db, epoch):
     trade(db)
     prices.add_split(db, epoch, asset_id(db, "PETR4"), d(3), 2, 1)
-    prices.refresh_quotes(db, Fake([(d(0), 5)], [Split(d(4), 2, 1)]))
+    prices.refresh_quotes(db, Fake([(d(0), 5)], [Split(d(3), 2, 1)]))
     assert [(s.ex_date, s.source) for s in prices.list_splits(db)] == [(d(3), "manual")]
 
 

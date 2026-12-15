@@ -295,6 +295,7 @@ def test_restore_through_the_ui(client, db):
         "restore-run.n_clicks": 1,
         "restore-upload.contents": "data:application/octet-stream;base64," + base64.b64encode(content).decode(),
         "restore-word.value": "RESTAURAR",
+        "settings-epoch.data": db.state().epoch,
     }
     assert client.updates(client.fire("restore-run.n_clicks", "restore-result.children", values))
     assert entries.list_entries(db) == []

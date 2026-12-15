@@ -3,7 +3,7 @@
 import calendar
 import re
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
 from finn_book.domain.errors import ValidationError
@@ -11,11 +11,19 @@ from finn_book.domain.errors import ValidationError
 TIMEZONE = ZoneInfo("America/Sao_Paulo")
 MIN_DATE = date(1900, 1, 1)
 MAX_DATE = date(2100, 12, 31)
+# After the closing auction and the after-market.
+B3_SESSION_END = time(18, 30)
 _ISO = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 def today(now: datetime | None = None) -> date:
     return (now or datetime.now(UTC)).astimezone(TIMEZONE).date()
+
+
+def last_closed_day(now: datetime | None = None) -> date:
+    """The newest day whose price can be called a close."""
+    local = (now or datetime.now(UTC)).astimezone(TIMEZONE)
+    return local.date() if local.time() >= B3_SESSION_END else local.date() - timedelta(days=1)
 
 
 def parse_date(text: str | None) -> date:

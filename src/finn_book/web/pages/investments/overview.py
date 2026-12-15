@@ -5,7 +5,7 @@ from dash import Dash, Input, Output, dcc, html
 
 from finn_book.domain import money
 from finn_book.domain.dates import format_date
-from finn_book.services import portfolio
+from finn_book.services import portfolio, trades
 from finn_book.web import charts, ui
 from finn_book.web.context import Context
 
@@ -39,7 +39,8 @@ def layout(ctx: Context) -> html.Div:
         value="portfolio",
         **SAVED,
     )
-    tickers = dcc.Dropdown(id="portfolio-assets", options=[], multi=True, placeholder="Os primeiros ativos", **SAVED)
+    held = sorted({item.ticker for item in trades.list_trades(ctx.db)})
+    tickers = dcc.Dropdown(id="portfolio-assets", options=held, multi=True, placeholder="Os primeiros ativos", **SAVED)
     return html.Div(
         [
             html.Div(id="portfolio-warning"),

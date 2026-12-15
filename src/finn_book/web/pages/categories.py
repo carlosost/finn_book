@@ -74,7 +74,6 @@ def register(app: Dash, ctx: Context) -> None:
     @app.callback(
         Output("category-grid", "rowData"),
         Output("category-grid", "selectedRows"),
-        Output("category-epoch", "data"),
         Input("changed", "data"),
         Input("category-kind", "id"),
     )
@@ -91,7 +90,7 @@ def register(app: Dash, ctx: Context) -> None:
             }
             for item in categories.list_categories(ctx.db)
         ]
-        return rows, [], ctx.db.state().epoch
+        return rows, []
 
     @app.callback(
         Output("category-rename", "disabled"),

@@ -14,6 +14,14 @@ from finn_book.domain.money import PRICE_SCALE
 CENTS_PER_E6 = Fraction(100, PRICE_SCALE)
 
 
+COST_RESOLUTION = 1_000_000
+
+
+def _settle(cost: Fraction) -> Fraction:
+    """Round to a millionth of a centavo so denominators cannot grow without bound over a long history."""
+    return Fraction(round(cost * COST_RESOLUTION), COST_RESOLUTION)
+
+
 class Side(StrEnum):
     BUY = "buy"
     SELL = "sell"
@@ -66,7 +74,8 @@ class Position:
                 f"Venda de {trade.quantity} em {format_date(trade.date)} maior que a posição "
                 f"disponível ({self.quantity})."
             )
-        cost_out = self.average * trade.quantity
+        # Selling everything takes the exact cost out, so nothing is left over.
+        cost_out = self.cost if trade.quantity == self.quantity else _settle(self.average * trade.quantity)
         return Position(self.quantity - trade.quantity, self.cost - cost_out, self.realized + trade.value - cost_out)
 
     def split(self, event: Split) -> "Position":
@@ -77,7 +86,7 @@ class Position:
         if exact == whole:
             return Position(whole, self.cost, self.realized)
         # The leftover fraction is auctioned by the exchange and paid in cash.
-        cost_out = self.cost * (exact - whole) / exact
+        cost_out = _settle(self.cost * (exact - whole) / exact) if whole else self.cost
         return Position(whole, self.cost - cost_out, self.realized + event.cash_in_lieu_cents - cost_out)
 
 

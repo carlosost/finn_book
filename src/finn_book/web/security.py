@@ -6,7 +6,7 @@ from flask import Flask, Response, abort, request
 
 from finn_book.config import Settings
 
-MAX_REQUEST_BYTES = 32 * 1024 * 1024  # a 20 MB restore file is about 27 MB as base64
+MAX_REQUEST_BYTES = 72 * 1024 * 1024  # a 50 MB restore file is about 67 MB as base64
 
 
 def install(server: Flask, settings: Settings, script_hashes: Sequence[str]) -> None:

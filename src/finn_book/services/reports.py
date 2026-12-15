@@ -2,7 +2,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 
 from finn_book.db.engine import Database
 from finn_book.db.models import Category, Entry
@@ -59,10 +59,8 @@ class Report:
 def overall_totals(db: Database) -> Totals:
     with db.read() as session:
         query = (
-            select(Category.kind, Entry.settled, func.sum(Entry.amount_cents))
-            .select_from(Entry)
-            .join(Category)
-            .group_by(Category.kind, Entry.settled)
+            # Summed here, not in SQL: SUM overflows at 64 bits.
+            select(Category.kind, Entry.settled, Entry.amount_cents).select_from(Entry).join(Category)
         )
         totals = Totals()
         for kind, settled, cents in session.execute(query):

@@ -49,10 +49,14 @@ def register(app: Dash, ctx: Context) -> None:
         "category": lambda t: categories.delete_category(ctx.db, Ref.from_data(t)),
         "trade": lambda t: trades.delete_trade(ctx.db, Ref.from_data(t)),
         "price": lambda t: prices.delete_price(
-            ctx.db, str(t["epoch"]), int(t["asset_id"]), dates.parse_date(t["date"])
+            ctx.db, str(t["epoch"]), int(t["asset_id"]), dates.parse_date(t["date"]), int(t["close_e6"])
         ),
         "split": lambda t: prices.delete_split(
-            ctx.db, str(t["epoch"]), int(t["asset_id"]), dates.parse_date(t["date"])
+            ctx.db,
+            str(t["epoch"]),
+            int(t["asset_id"]),
+            dates.parse_date(t["date"]),
+            (int(t["numerator"]), int(t["denominator"]), int(t["cash"])),
         ),
     }
 

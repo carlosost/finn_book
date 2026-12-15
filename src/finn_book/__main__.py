@@ -13,6 +13,7 @@ from finn_book import __version__
 from finn_book.config import Settings
 from finn_book.db.engine import Database
 from finn_book.db.lock import data_dir_lock
+from finn_book.db.migrate import SchemaError
 from finn_book.domain.errors import DomainError
 from finn_book.market.base import QuoteProvider
 from finn_book.services import backup, demo
@@ -96,7 +97,13 @@ def run(args: argparse.Namespace) -> None:
         if not args.file.is_file():
             raise SystemExit(f"Arquivo não encontrado: {args.file}")
         with data_dir_lock(settings.data_dir):
-            safety = backup.restore(Database.open(settings.db_path), args.file.read_bytes(), settings.backups_dir)
+            content, path = args.file.read_bytes(), settings.db_path
+            try:
+                database = Database.open(path)
+            except SchemaError:
+                safety = backup.recover(path, content, settings.backups_dir)
+            else:
+                safety = backup.restore(database, content, settings.backups_dir, max_bytes=None)
         print(f"Restaurado. Backup de segurança: {safety}")
 
 

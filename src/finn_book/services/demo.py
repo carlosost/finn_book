@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from finn_book.db.engine import Database
-from finn_book.db.models import Asset, Category, Entry, PriceRow, TradeRow
+from finn_book.db.models import Asset, Category, Entry, PriceRow, SplitRow, TradeRow
 from finn_book.domain.errors import ConflictError
 from finn_book.services.assets import INDEX, get_or_create
 from finn_book.services.trades import check_timeline
@@ -21,7 +21,7 @@ def _rows(name: str) -> list[dict[str, str]]:
 
 
 def is_empty(session: Session) -> bool:
-    models = (Entry, TradeRow, PriceRow)
+    models = (Entry, TradeRow, PriceRow, SplitRow)
     return not any(session.scalar(select(func.count()).select_from(model)) for model in models)
 
 

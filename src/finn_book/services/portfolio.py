@@ -24,6 +24,8 @@ PERIODS = {
     "ytd": "No ano",
     "all": "Tudo",
 }
+# An index series may miss a long weekend at either end, not more.
+COVERAGE = timedelta(days=10)
 _MONTHS = {"1m": 1, "3m": 3, "6m": 6, "1y": 12, "2y": 24}
 
 
@@ -156,7 +158,9 @@ def build_portfolio(db: Database, period: str | None = "all") -> Portfolio:
     result.returns = rebase(time_weighted_index(list(holdings.values())), start)
     for asset_id, (ticker, _) in history.assets.items():
         if ticker == INDEX:
-            result.benchmark = _change_since(adjusted_series(history.prices[asset_id], []), since)
+            levels = adjusted_series(history.prices[asset_id], [])
+            if len(levels) > 1 and levels[0][0] <= since + COVERAGE and levels[-1][0] >= anchor - COVERAGE:
+                result.benchmark = _change_since(levels, since)
 
     for asset_id, holding in sorted(holdings.items(), key=lambda item: history.assets[item[0]][0]):
         ticker, sector = history.assets[asset_id]

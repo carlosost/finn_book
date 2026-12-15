@@ -36,7 +36,7 @@ class Settings:
     def from_env(cls) -> "Settings":
         port = _env_port("FINN_PORT", DEFAULT_PORT)
         return cls(
-            host=os.environ.get("FINN_HOST", LOOPBACK),
+            host=os.environ.get("FINN_HOST") or LOOPBACK,
             port=port,
             public_port=_env_port("FINN_PUBLIC_PORT", port),
         )

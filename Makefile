@@ -1,11 +1,14 @@
 # MyBudget. `make` lists every target.
 
-PORT      ?= 8050
+# Empty means "let the app decide" (FINN_PORT, else 8050); make PORT=9100 overrides.
+PORT      ?=
+SHOWN_PORT = $(or $(PORT),$(FINN_PORT),8050)
+PORT_ARG   = $(if $(PORT),--port $(PORT))
 PY        := .venv/bin/python
 RUN_DIR   := .run
 PID_FILE  := $(RUN_DIR)/server.pid
 LOG_FILE  := $(RUN_DIR)/server.log
-COMPOSE   := PORT=$(PORT) docker compose
+COMPOSE    = PORT=$(or $(PORT),8050) docker compose
 # True only while the recorded pid is alive AND is this app, so a recycled pid is never killed.
 RUNNING    = [ -f $(PID_FILE) ] && ps -p "$$(cat $(PID_FILE))" -o command= 2>/dev/null | grep -q -- '-m finn_book'
 
@@ -23,18 +26,18 @@ sync: ## Instala as dependências exatas do uv.lock
 	uv sync --locked
 
 serve: $(PY) ## Inicia o app em primeiro plano (Ctrl-C para parar)
-	$(PY) -m finn_book serve --port $(PORT)
+	$(PY) -m finn_book serve $(PORT_ARG)
 
 serve-quotes: ## Inicia com o botão de cotações do Yahoo habilitado
 	uv sync --locked --extra quotes
-	$(PY) -m finn_book serve --port $(PORT) --quotes
+	$(PY) -m finn_book serve $(PORT_ARG) --quotes
 
 start: $(PY) ## Inicia em segundo plano (pid e log em .run/)
 	@mkdir -p $(RUN_DIR)
 	@if $(RUNNING); then echo "já está rodando (pid $$(cat $(PID_FILE)))"; exit 1; fi
-	@nohup $(PY) -m finn_book serve --port $(PORT) > $(LOG_FILE) 2>&1 & echo $$! > $(PID_FILE)
+	@nohup $(PY) -m finn_book serve $(PORT_ARG) > $(LOG_FILE) 2>&1 & echo $$! > $(PID_FILE)
 	@sleep 2
-	@if $(RUNNING); then echo "MyBudget em http://127.0.0.1:$(PORT)"; \
+	@if $(RUNNING); then echo "MyBudget em http://127.0.0.1:$(SHOWN_PORT)"; \
 	else echo "não iniciou:"; tail -5 $(LOG_FILE); rm -f $(PID_FILE); exit 1; fi
 
 stop: ## Para só o processo iniciado por `make start`
@@ -86,7 +89,7 @@ check: lint typecheck test audit ## Tudo que precisa passar antes de um commit
 
 docker-up: ## Sobe o container, com os dados em um volume
 	$(COMPOSE) up --build --detach --wait
-	@echo "MyBudget em http://127.0.0.1:$(PORT)"
+	@echo "MyBudget em http://127.0.0.1:$(or $(PORT),8050)"
 
 docker-down: ## Remove o container (o volume de dados fica)
 	$(COMPOSE) down

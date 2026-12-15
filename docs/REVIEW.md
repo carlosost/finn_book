@@ -1,0 +1,115 @@
+# Review of the original project, and how each finding was closed
+
+The original apps are preserved at the git tag `baseline` (without the commercial fonts, environments and logs).
+
+Evidence: **R** reproduced on a scratch copy, **V** verified against data or tools, **C** found by reading.
+
+## Verdict on the original
+
+| Area | State | Main reason |
+| --- | --- | --- |
+| Documentation | Partial | Good run instructions for finances; nothing for stocks, data, backup or architecture |
+| Architecture | Broken | The browser owned the data; import-time I/O; logic in callbacks; relative paths |
+| Data integrity | Critical | More than five independent silent-loss paths |
+| Correctness | Critical | Wrong balance, filters, returns and index weights |
+| Security | High | Unauthenticated ledger overwrite; debugger on 0.0.0.0; known CVEs |
+| Libraries | Fair / poor | finances modern but with CVEs; stocks on 2024 pins and a scraper its source prohibits |
+| Testing | Poor | 9 passing tests that caught none of this; stocks had none |
+| Features | Incomplete | No edit or delete, no income statement, mock controls |
+
+Kept: uv and its lockfile, the Makefile approach, the multi-stage non-root image, the layout and the pt-BR copy.
+
+## Critical
+
+| ID | Finding | Ev. | Fix | Proof |
+| --- | --- | --- | --- | --- |
+| C1 | Duplicate CSV index hid 3 expenses; balance 22,570 instead of 19,470 | R | SQLite primary keys | `test_c1_all_rows_and_true_balance` |
+| C2 | The first save deleted those rows for good | R | Row-level writes | `test_c2_the_three_hidden_rows_survive_a_save` |
+| C3 | Save, reload, save erased the first save | R | Layout built per request | `test_c3_save_reopen_save_keeps_both`, `test_c3_reload_shows_what_was_saved_not_boot_state`, `test_entry_crud_survives_reload` |
+| C4 | A second tab erased the first | R | `(epoch, id, version)` on every write | `test_c4_two_tabs_cannot_overwrite_each_other`, `test_c4_concurrent_writes_all_survive`, `test_c4_two_tabs` |
+| C5 | A page load rewrote categories | R | Rendering never writes | `test_c5_rendering_every_page_writes_nothing`, `test_c5_category_survives_reads_and_reopen` |
+| C6 | One missing CSV blanked its sibling | R | One database, created by migration | `test_c6_fresh_start_has_defaults`, `test_reopen_keeps_everything` |
+| C7 | One POST replaced the whole ledger | R | No client-held records; Host, Origin and JSON checks | `test_c7_browser_never_holds_records`, `test_c7_forged_posts_are_refused`, `test_c7_non_json_posts_are_refused` |
+| C8 | An unreadable book counted as empty and was overwritten | C | Refuse and leave untouched | `test_c8_unreadable_database_is_never_treated_as_empty` |
+| C9 | Debug server on 0.0.0.0 | C | Loopback, no debug | `test_c9_loopback_and_no_debug` |
+
+## High
+
+| ID | Finding | Ev. | Fix | Proof |
+| --- | --- | --- | --- | --- |
+| H1 | `1.500` saved as 1.50; comma crashed; nan, inf and negatives accepted | R | Strict pt-BR parser | `test_h1_parses_brazilian_amounts`, `test_h1_rejects_invalid_or_ambiguous_amounts`, `test_h1_invalid_amount_is_an_error_in_the_form` |
+| H2 | Date filter compared text and excluded the start | R | DATE columns, inclusive period | `test_h2_period_is_inclusive`, `test_h2_date_filter_is_inclusive_and_chronological` |
+| H3 | Pending counted as paid | R | Realized, pending and projected | `test_h3_balance_counts_only_paid` |
+| H4 | Cumulative chart ignored the filter and merged years | R | Computed from the filtered rows | `test_h4_accumulated_respects_filter`, `test_report_totals_and_filters` |
+| H5 | Recorrente always saved 0 | R | A working "Fixo" label and filter | `test_h5_fixed_is_saved_and_filterable` |
+| H6 | Remove re-added the last category | R | One callback per action | `test_h6_removing_does_not_re_add` |
+| H7 | No income category bricked startup | R | Empty states | `test_h7_no_income_category_still_works`, `test_every_view_renders_empty_and_full` |
+| H8 | "Saved" on failure; null category; description "0" | R/C | Service result drives the message | `test_h8_category_is_required_and_description_stays_empty`, `test_h8_form_defaults_a_category`, `test_h1_bad_amount_keeps_the_form_open` |
+| H9 | Filters reset on save; categories leaked across kinds | C | Filter by id; refresh options only | `test_h9_same_name_in_both_kinds_does_not_leak`, `test_h9_refresh_changes_options_only`, `test_h2_h9_filters_are_inclusive_and_survive_a_save` |
+| H10 | Adding a trade crashed | R | Real dates | `test_h10_adding_a_trade_to_the_existing_book` |
+| H11 | No network meant no startup | R | Network only on click; atomic per ticker | `test_h11_start_and_render_never_touch_the_network`, `test_h11_failed_refresh_changes_nothing` |
+| H12 | Stale history crashed every period | R | Periods end at the newest data | `test_h12_stale_history_works_for_every_period`, `test_h12_stale_prices_still_value` |
+| H13 | Duplicate days with mixed split bases | V | Nominal prices and explicit events | `test_h13_seed_has_one_price_basis`, `test_h13_refresh_stores_prices_as_traded`, `test_h13_split_creates_no_jump` |
+| H14 | IBOV weighted by share count; corrupted column | V | Repaired published weights | `test_h14_index_uses_published_weights` |
+| H15 | Broken return; division by zero | R/C | Average cost and time-weighted return | `test_h15_sold_out`, `test_h15_sold_out_has_no_division_by_zero`, `test_h15_sellout_and_reentry` |
+| H16 | Substring tickers; shared default; empty book crashed | R | Exact validated tickers | `test_h16_exact_tickers`, `test_h16_empty_portfolio` |
+| H17 | Sectors by share count and split by spelling | V/C | Market value; normalized names | `test_h17_sectors_by_market_value_and_not_split_by_spelling` |
+| H18 | Four cards only; palette overflow; silent failures | C | Full table; capped series; errors in the dialog | `test_h18_all_positions_are_listed_and_palette_never_overflows`, `test_h18_invalid_trade_keeps_the_dialog_open` |
+
+## Operations, libraries, licensing
+
+| ID | Finding | Ev. | How it was closed | Proof |
+| --- | --- | --- | --- | --- |
+| O1 | The copied environment ran another project's Python | V | New root `.venv` from the lock | Cold install from a clean copy |
+| O2 | `make stop` killed whatever held the port | C | Kills only a verified own pid | Exercised with a bystander on the port and a stale pid file |
+| O3 | `docker rm -f mybudget` could destroy a foreign container | C | Compose project `finn-book` | No `docker rm` left |
+| O4 | CSVs baked into the image; no volume | C | Allow-list context; named volume | Exercised: data survived recreate and down/up |
+| O5 | Data location followed the working directory | R | Anchored path | `test_o5_data_location_ignores_working_directory` |
+| O6 | Known CVEs | V | Upgraded, with security floors | `make audit` |
+| O7 | Deprecated DataTable; old majors | V | Dash AG Grid; current versions | `uv.lock`; warnings fail the tests |
+| O8 | CDN assets | V | Vendored assets and strict CSP | `test_offline_page_has_no_external_references`, `test_empty_start_every_page_offline` |
+| O9 | TradingView scraper against its terms | V | Removed; optional yfinance, off by default | Absent from `uv.lock` |
+| O10 | Commercial fonts, branding, no git | C | System fonts; credit in README; git | `baseline` tag |
+| O11 | Dead code, mock profiles, bare excepts | C | Not carried over | Ruff rules E, F, BLE |
+
+## Intentional behavior changes
+
+- The 26 CDN themes became an offline light and dark switch.
+- The profile mock-up is gone, and "Recorrente" is now "Fixo", a label without repetition.
+- Amounts such as `1000.50` and `12.345,678` are rejected instead of guessed.
+- The balance shown first is the settled one (41,470 on the demo data); 19,470 is the projected one.
+- Category pies became ranked bars, and the sector radar became grouped bars, so values can be compared.
+- The app starts empty. The old CSVs are available only as demo data.
+
+## Changes to the approved design found during execution
+
+- **Return formula.** The planned `(V + sells) / (Vprev + buys) - 1` reported a 10% gain as 0.09% on a day with a
+  large purchase. Purchase days are now two periods. The demo return is 53.13%, cross-checked independently.
+- **Quote source limit.** A live test showed that Yahoo also back-adjusts for events it does not report (rights
+  issues), so some old "as traded" prices cannot be reconstructed. Documented in the README and in the app.
+
+## Independent review of the rebuilt app
+
+A separate reviewer audited the rebuild and reported 18 defects (R1 to R18), all fixed with tests written first
+(`tests/integration/test_review.py`, named `test_rNN_*`):
+
+| ID | Severity | Defect in the rebuild | Fix |
+| --- | --- | --- | --- |
+| R1 | Critical | The poll renewed a form's epoch, undoing stale-tab protection after a restore | Epoch only from when the form opened |
+| R2 | High | Restore accepted content that broke the app | Every value and every position validated |
+| R3 | High | Extreme split ratios dropped or altered | Exact ratios, or an error |
+| R4 | High | Conflicting manual and imported events corrupted values | Disagreement stops the refresh |
+| R5 | High | Reinvested sales and uncashed fractions distorted the return | Netted; fractions at market |
+| R6 | High | Empty or damaged files opened; no recovery path | Refused on open; restore sets the file aside |
+| R7 | High | Price and event deletes ignored concurrent changes | Compare what the user saw |
+| R8 | High | A busy file could hang restore forever | Deadline |
+| R9 | Medium | Double restore reported the wrong safety copy | Epoch check |
+| R10 | Medium | IBOV compared over a different window | Coverage required |
+| R11 | Medium | Old manual prices were unreachable | Filter by asset |
+| R12 | Medium | Large backups could not be restored | 50 MB in the UI, no limit in the CLI |
+| R13 | Medium | Demo mixed with leftover events | Counts as non-empty |
+| R14 | Low | Overflow and slowdown at extremes | Safe sums, formatting and cost resolution |
+| R15 | Low | An intraday price was stored as a close | Only after the session |
+| R16 | Low | Port and host variables, zero cash | Honored |
+| R17 | Medium | Category could disagree with the chosen kind | Validated |
+| R18 | Low | A saved asset selection was erased | Options at mount |

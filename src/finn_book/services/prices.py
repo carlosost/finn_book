@@ -12,11 +12,11 @@ from sqlalchemy.orm import Session
 from finn_book.db.engine import Database
 from finn_book.db.models import Asset, PriceRow, SplitRow, TradeRow
 from finn_book.domain import dates
-from finn_book.domain.errors import DomainError, ValidationError
+from finn_book.domain.errors import ConflictError, DomainError, ValidationError
 from finn_book.domain.money import MAX_CENTS, MAX_PRICE_E6
-from finn_book.domain.positions import unadjust
+from finn_book.domain.positions import Split, replay, unadjust
 from finn_book.market.base import QuoteError, QuoteProvider, Quotes
-from finn_book.services.trades import check_timeline
+from finn_book.services.trades import check_timeline, to_split, to_trade
 
 log = logging.getLogger(__name__)
 MAX_CLOSE_E6 = MAX_PRICE_E6 * 10
@@ -98,6 +98,9 @@ def set_price(db: Database, epoch: str, asset_id: int | None, day: date, close_e
         raise ValidationError("Preço inválido.")
     with db.write(epoch) as session:
         asset = _asset(session, asset_id)
+        current = session.get(PriceRow, (asset.id, day))
+        if current and current.source == "manual" and current.close_e6 != close_e6:
+            raise ConflictError("Já existe um preço manual diferente nesta data. Exclua-o antes de gravar outro.")
         statement = insert(PriceRow).values(asset_id=asset.id, date=day, close_e6=close_e6, source="manual")
         session.execute(
             statement.on_conflict_do_update(
@@ -107,9 +110,11 @@ def set_price(db: Database, epoch: str, asset_id: int | None, day: date, close_e
         )
 
 
-def delete_price(db: Database, epoch: str, asset_id: int, day: date) -> None:
+def delete_price(db: Database, epoch: str, asset_id: int, day: date, seen_close_e6: int) -> None:
     with db.write(epoch) as session:
         if row := session.get(PriceRow, (asset_id, day)):
+            if row.close_e6 != seen_close_e6:
+                raise ConflictError("Este preço mudou em outra tela. Atualize antes de excluir.")
             session.delete(row)
 
 
@@ -133,6 +138,14 @@ def add_split(
             raise ValidationError("Índices não têm desdobramento.")
         if session.get(SplitRow, (asset.id, ex_date)):
             raise ValidationError("Já existe um evento para este ativo nesta data. Exclua-o antes.")
+        new = Split(ex_date, numerator, denominator, cash_in_lieu_cents)
+        known = [to_split(row) for row in session.scalars(select(SplitRow).where(SplitRow.asset_id == asset.id))]
+        if twin := _same_event(known, new):
+            raise ValidationError(
+                f"O mesmo evento já está registrado em {dates.format_date(twin.ex_date)}. Exclua-o antes de corrigir."
+            )
+        if cash_in_lieu_cents and not _leaves_fraction(session, asset.id, known, new):
+            raise ValidationError("Este evento não deixa frações na sua posição, então não há dinheiro a receber.")
         session.add(
             SplitRow(
                 asset_id=asset.id,
@@ -146,11 +159,32 @@ def add_split(
         check_timeline(session, asset.id)
 
 
-def delete_split(db: Database, epoch: str, asset_id: int, ex_date: date) -> None:
+def delete_split(db: Database, epoch: str, asset_id: int, ex_date: date, seen: tuple[int, int, int]) -> None:
     with db.write(epoch) as session:
         if row := session.get(SplitRow, (asset_id, ex_date)):
+            if (row.numerator, row.denominator, row.cash_in_lieu_cents) != seen:
+                raise ConflictError("Este evento mudou em outra tela. Atualize antes de excluir.")
             session.delete(row)
             check_timeline(session, asset_id)
+
+
+def _same_event(known: list[Split], event: Split) -> Split | None:
+    return next(
+        (
+            other
+            for other in known
+            if other.ex_date != event.ex_date
+            and other.ratio == event.ratio
+            and abs(other.ex_date - event.ex_date) <= SAME_EVENT_WINDOW
+        ),
+        None,
+    )
+
+
+def _leaves_fraction(session: Session, asset_id: int, known: list[Split], event: Split) -> bool:
+    rows = session.scalars(select(TradeRow).where(TradeRow.asset_id == asset_id))
+    held = replay([to_trade(row) for row in rows], known).at(event.ex_date - timedelta(days=1)).quantity
+    return (held * event.ratio).denominator != 1
 
 
 def refresh_quotes(db: Database, provider: QuoteProvider) -> list[RefreshResult]:
@@ -189,8 +223,9 @@ def _to_tick(price_e6: Fraction) -> int:
 def _store(db: Database, epoch: str, asset_id: int, quotes: Quotes, start: date, end: date) -> int:
     splits = [split for split in quotes.splits if start <= split.ex_date <= end]
     nominal: dict[date, int] = {}
+    last_close = min(end, dates.last_closed_day())
     for day, close in quotes.closes:
-        if start <= day <= end:
+        if start <= day <= last_close:
             value = _to_tick(unadjust(close, day, splits) * Fraction(1_000_000))
             if not 0 < value <= MAX_CLOSE_E6:
                 raise QuoteError("Cotação fora do intervalo aceito. Nada foi alterado.")
@@ -204,17 +239,10 @@ def _store(db: Database, epoch: str, asset_id: int, quotes: Quotes, start: date,
         if any(row.source == "yahoo" and row.ex_date >= start and row.ex_date not in reported for row in known):
             raise QuoteError("Um desdobramento conhecido sumiu da fonte. Nada foi alterado.")
 
+        _check_agreement([to_split(row) for row in known], splits)
+        stored = {row.ex_date for row in known}
         for split in splits:
-            already = any(
-                row.ex_date == split.ex_date
-                or (
-                    row.source == "manual"
-                    and abs(row.ex_date - split.ex_date) <= SAME_EVENT_WINDOW
-                    and Fraction(row.numerator, row.denominator) == split.ratio
-                )
-                for row in known
-            )
-            if not already:
+            if split.ex_date not in stored:
                 session.add(
                     SplitRow(
                         asset_id=asset_id,
@@ -242,3 +270,21 @@ def _store(db: Database, epoch: str, asset_id: int, quotes: Quotes, start: date,
             session.execute(statement, values)
         check_timeline(session, asset_id)
         return len(values)
+
+
+def _check_agreement(known: list[Split], reported: list[Split]) -> None:
+    """The source's prices only make sense with the source's events, so any disagreement stops the refresh."""
+    dated = {event.ex_date: event for event in known}
+    for event in reported:
+        when = dates.format_date(event.ex_date)
+        if mine := dated.get(event.ex_date):
+            if mine.ratio != event.ratio:
+                raise QuoteError(
+                    f"O evento de {when} está com proporção diferente da fonte "
+                    f"({event.denominator} : {event.numerator}). Exclua-o e atualize de novo."
+                )
+        elif twin := _same_event(known, event):
+            raise QuoteError(
+                f"O evento registrado em {dates.format_date(twin.ex_date)} consta na fonte em {when}. "
+                "Exclua-o e atualize de novo."
+            )

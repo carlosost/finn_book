@@ -18,6 +18,7 @@ CONFIRM_WORD = "RESTAURAR"
 def layout(ctx: Context) -> html.Div:
     return ui.page(
         "Configurações",
+        dcc.Store(id="settings-epoch", data=ctx.db.state().epoch),
         ui.panel(
             html.P("Seus dados ficam só neste arquivo:"),
             html.Code(str(ctx.settings.db_path), className="path"),
@@ -38,6 +39,7 @@ def layout(ctx: Context) -> html.Div:
         ),
         ui.panel(
             html.P("Restaurar substitui todos os dados. Antes disso, um backup de segurança é criado."),
+            html.P("Até 50 MB pela tela. Arquivos maiores: make restore FILE=arquivo.db", className="tile-note"),
             dcc.Upload(
                 id="restore-upload",
                 children="Clique ou arraste um backup .db",
@@ -78,28 +80,32 @@ def register(app: Dash, ctx: Context) -> None:
         saved = backup.create_backup(ctx.db, ctx.settings.backups_dir)
         return dbc.Alert(f"Backup criado em {saved}", color="success", className="path")
 
-    @app.callback(
+    # In the browser, so the file is not posted again on every keystroke.
+    app.clientside_callback(
+        f"""function (name, contents, word) {{
+            return [contents ? "Arquivo escolhido: " + name : "", !(contents && word === "{CONFIRM_WORD}")];
+        }}""",
         Output("restore-file", "children"),
         Output("restore-run", "disabled"),
         Input("restore-upload", "filename"),
         Input("restore-upload", "contents"),
         Input("restore-word", "value"),
     )
-    def ready(name: str | None, contents: str | None, word: str | None) -> tuple[str, bool]:
-        label = f"Arquivo escolhido: {name}" if contents else ""
-        return label, not (contents and word == CONFIRM_WORD)
 
     @app.callback(
         Output("restore-result", "children"),
         Output("restore-upload", "contents"),
         Output("restore-word", "value"),
         Output("changed", "data", allow_duplicate=True),
+        Output("settings-epoch", "data"),
         Input("restore-run", "n_clicks"),
         State("restore-upload", "contents"),
         State("restore-word", "value"),
+        State("settings-epoch", "data"),
+        running=[(Output("restore-run", "disabled"), True, False)],
         prevent_initial_call=True,
     )
-    def restore(clicks: int | None, contents: str | None, word: str | None) -> tuple[Any, ...]:
+    def restore(clicks: int | None, contents: str | None, word: str | None, epoch: str | None) -> tuple[Any, ...]:
         ui.require_click(clicks)
         try:
             if not contents or word != CONFIRM_WORD:
@@ -108,9 +114,10 @@ def register(app: Dash, ctx: Context) -> None:
                 content = base64.b64decode(contents.partition(",")[2], validate=True)
             except binascii.Error as error:
                 raise ValidationError("O envio do arquivo falhou.") from error
-            safety = backup.restore(ctx.db, content, ctx.settings.backups_dir)
+            safety = backup.restore(ctx.db, content, ctx.settings.backups_dir, epoch or "")
         except DomainError as error:
-            return ui.error_alert(error), no_update, no_update, no_update
+            return ui.error_alert(error), no_update, no_update, no_update, no_update
         log.info("database restored; safety backup at %s", safety)
         done = dbc.Alert(f"Dados restaurados. Backup de segurança: {safety}", color="success", className="path")
-        return done, None, "", ctx.db.state().token
+        state = ctx.db.state()
+        return done, None, "", state.token, state.epoch

@@ -24,7 +24,9 @@ web  ->  services  ->  domain
 2. **Números exatos.** Dinheiro em centavos inteiros, preços em micro-reais inteiros, cálculo com `Fraction`.
    `float` só na série de retorno e nos gráficos.
 3. **Escritas seguras.** Cada criação leva um UUID do formulário (clique duplo não duplica). Cada edição ou exclusão
-   leva `(época, id, versão)`: se algo mudou desde que a tela leu, a escrita é recusada.
+   leva `(época, id, versão)`: se algo mudou desde que a tela leu, a escrita é recusada. Preços e eventos não têm
+   versão: a exclusão leva o valor que a tela mostrava, e um preço manual não é trocado sem ser excluído antes.
+   A época de um formulário vem de quando ele abriu e nunca é renovada pela consulta periódica.
 4. **Nunca vendido a descoberto.** Toda mudança em operação ou evento refaz a linha do tempo do ativo na mesma
    transação.
 5. **Rede só por clique**, com o provedor habilitado. A busca acontece fora da transação e cada ativo muda inteiro
@@ -41,7 +43,8 @@ web  ->  services  ->  domain
   evento depois dele.
 - **Retorno ponderado pelo tempo:** em dia com compra há dois períodos. Antes: ações que já existiam, ao preço da
   compra, sobre o fechamento anterior. Depois: `(fechamento + vendas) / (esse valor + compras)`. Assim um aporte
-  não dilui nem amplia o ganho que já existia.
+  não dilui nem amplia o ganho que já existia. Venda reinvestida no mesmo dia não é aporte. Fração de evento sem
+  dinheiro informado conta a preço de mercado no retorno.
 - **Períodos** terminam no dado mais recente, não em hoje, para cotações antigas continuarem visíveis.
 
 ## Concorrência

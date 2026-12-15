@@ -397,3 +397,30 @@ def test_layout_and_screenshots(start, context, tmp_path, width, theme):
         if page.evaluate("document.documentElement.scrollWidth > window.innerWidth"):
             overflowing.append(path)
     assert overflowing == []
+
+
+def test_r01_restore_in_another_tab_blocks_a_stale_form_even_after_the_poll(start, context, tmp_path):
+    url = start()
+    stale, other = context.new_page(), context.new_page()
+    visit(other, url, "/configuracoes")
+    with other.expect_download() as download:
+        other.locator("#backup-download").click()
+    saved = tmp_path / "backup.db"
+    download.value.save_as(saved)
+
+    stale.bring_to_front()
+    visit(stale, url, "/categorias")
+    stale.locator("#category-name").fill("Nao deve gravar")
+
+    other.bring_to_front()
+    other.locator("#restore-upload input[type=file]").set_input_files(saved)
+    other.locator("#restore-word").fill("RESTAURAR")
+    expect(other.locator("#restore-run")).to_be_enabled()
+    other.locator("#restore-run").click()
+    expect(other.locator("#restore-result")).to_contain_text("Dados restaurados")
+
+    stale.bring_to_front()
+    stale.wait_for_timeout(7000)  # longer than the poll
+    stale.locator("#category-add").click()
+    expect(stale.locator("#category-error")).to_contain_text("restaurados")
+    expect(row(stale, "category-grid", "Nao deve gravar")).to_have_count(0)

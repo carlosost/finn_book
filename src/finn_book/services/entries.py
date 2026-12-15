@@ -1,7 +1,8 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date
 
 from sqlalchemy import ColumnElement, select
+from sqlalchemy.orm import Session
 
 from finn_book.db.engine import Database
 from finn_book.db.models import Category, Entry, Meta
@@ -22,6 +23,8 @@ class EntryInput:
     settled: bool
     fixed: bool
     description: str = ""
+    # What the form said; the category has to agree.
+    kind: Kind | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -70,8 +73,18 @@ def _validated(data: EntryInput) -> tuple[EntryInput, int]:
     if not MIN_DATE <= data.date <= MAX_DATE:
         raise ValidationError("Data inválida.")
     text = clean_text(data.description, DESCRIPTION_LIMIT, "descrição")
-    cleaned = EntryInput(data.category_id, data.date, data.amount_cents, bool(data.settled), bool(data.fixed), text)
+    cleaned = EntryInput(
+        data.category_id, data.date, data.amount_cents, bool(data.settled), bool(data.fixed), text, data.kind
+    )
     return cleaned, data.category_id
+
+
+def _check_category(session: Session, category_id: int, kind: Kind | None) -> None:
+    category = session.get(Category, category_id)
+    if category is None:
+        raise ValidationError("A categoria escolhida não existe mais.")
+    if kind and category.kind != kind.value:
+        raise ValidationError("A categoria não é desse tipo de lançamento. Escolha-a de novo.")
 
 
 def create_entry(db: Database, epoch: str, request_id: str | None, data: EntryInput) -> int:
@@ -91,8 +104,7 @@ def create_entry(db: Database, epoch: str, request_id: str | None, data: EntryIn
             if saved != data:
                 raise ConflictError("Este lançamento já foi salvo. Edite-o na lista de lançamentos.")
             return existing.id
-        if session.get(Category, category_id) is None:
-            raise ValidationError("A categoria escolhida não existe mais.")
+        _check_category(session, category_id, data.kind)
         row = Entry(
             category_id=category_id,
             date=data.date,
@@ -112,8 +124,7 @@ def update_entry(db: Database, ref: Ref, data: EntryInput) -> None:
     data, category_id = _validated(data)
     with db.write(ref.epoch) as session:
         row = locate(session, Entry, ref)
-        if session.get(Category, category_id) is None:
-            raise ValidationError("A categoria escolhida não existe mais.")
+        _check_category(session, category_id, data.kind)
         row.category_id = category_id
         row.date, row.amount_cents = data.date, data.amount_cents
         row.settled, row.fixed, row.description = data.settled, data.fixed, data.description
@@ -122,6 +133,9 @@ def update_entry(db: Database, ref: Ref, data: EntryInput) -> None:
 
 def set_settled(db: Database, ref: Ref, settled: bool) -> None:
     with db.write(ref.epoch) as session:
+        current = session.get(Entry, ref.id)
+        if current and current.version == ref.version + 1 and current.settled == settled:
+            return  # the same click, arriving twice
         row = locate(session, Entry, ref)
         row.settled = settled
         row.version += 1

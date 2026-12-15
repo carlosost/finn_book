@@ -25,8 +25,12 @@ Valores têm `CHECK` de tipo e faixa, datas têm `CHECK` de formato real e as re
 O backup é um SQLite completo e consistente, criado pela API de backup. Não copie o `.db` na mão com o app aberto.
 
 A restauração valida uma cópia (tamanho, integridade, referências, identificação, versão, estrutura, ausência de
-gatilhos e views), migra se for antiga, cria `backups/finn_book-antes-de-restaurar-*.db` e só então copia.
+gatilhos e views, tipo e faixa de cada valor, posições sem venda a descoberto), migra se for antiga, cria `backups/finn_book-antes-de-restaurar-*.db` e só então copia.
 Se qualquer passo falhar, os dados atuais ficam como estavam.
+
+Se o banco atual estiver ilegível, o app se recusa a abrir. `make restore FILE=arquivo.db` valida o backup, move
+o arquivo ilegível para `backups/finn_book-*ilegivel*.db` e restaura. Pela tela o limite é 50 MB; pelo terminal
+não há limite.
 
 Os backups não são apagados automaticamente. Guarde uma cópia fora deste computador.
 

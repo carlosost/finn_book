@@ -81,7 +81,8 @@ Detalhes em [docs/DATA.md](docs/DATA.md).
 | `make docker-up` / `docker-down` | Container, com dados em volume |
 | `make docker-backup` | Backup dentro do volume |
 
-Use `PORT=9100` para trocar a porta: `make serve PORT=9100`.
+Use `PORT=9100` para trocar a porta: `make serve PORT=9100`. A busca de cotações só grava o fechamento do dia
+depois das 18:30 (horário de São Paulo).
 
 ## Docker
 

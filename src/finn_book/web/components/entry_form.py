@@ -126,6 +126,8 @@ def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of sm
         if not data:
             raise PreventUpdate
         kind, row = Kind(data["kind"]), data["row"]
+        # Read before the options: if a restore lands in between, saving is refused instead of mis-filed.
+        epoch = ctx.db.state().epoch
         options = _options(ctx, kind)
         noun = "receita" if kind is Kind.INCOME else "despesa"
         if row:
@@ -140,7 +142,7 @@ def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of sm
                 bool(row["fixed"]),
             )
         else:
-            form = {"epoch": ctx.db.state().epoch, "request": str(uuid.uuid4())}
+            form = {"epoch": epoch, "request": str(uuid.uuid4())}
             first = options[0]["value"] if options else ""
             values = (first, "", dates.today().isoformat(), "", True, False)
         title = f"Editar {noun}" if row else f"Adicionar {noun}"
@@ -197,6 +199,7 @@ def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of sm
         State("entry-description", "value"),
         State("entry-settled", "value"),
         State("entry-fixed", "value"),
+        State("entry-kind", "value"),
         running=[(Output("entry-save", "disabled"), True, False)],
         prevent_initial_call=True,
     )
@@ -209,6 +212,7 @@ def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of sm
         description: str | None,
         settled: bool,
         fixed: bool,
+        kind: str | None,
     ) -> tuple[Any, ...]:
         require_click(clicks)
         if not form:
@@ -221,6 +225,7 @@ def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of sm
                 settled=bool(settled),
                 fixed=bool(fixed),
                 description=description or "",
+                kind=Kind(kind) if kind in ("income", "expense") else None,
             )
             if form.get("ref"):
                 entries.update_entry(ctx.db, Ref.from_data(form["ref"]), data)

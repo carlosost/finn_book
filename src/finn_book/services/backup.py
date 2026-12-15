@@ -1,22 +1,35 @@
 """Backup and restore through SQLite's backup API; the live file is never replaced."""
 
+import os
 import sqlite3
 import uuid
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any
+
+from alembic.util import CommandError
+from sqlalchemy import Column, Date, String, select
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
 from finn_book.db import migrate
+from finn_book.db.connection import make_engine
 from finn_book.db.engine import Database, backup_name, copy_database
-from finn_book.domain.errors import ValidationError
+from finn_book.db.models import Asset, Base
+from finn_book.domain.dates import MAX_DATE, MIN_DATE
+from finn_book.domain.errors import ConflictError, ValidationError
+from finn_book.services.trades import check_timeline
 
-MAX_BYTES = 20 * 1024 * 1024
+MAX_BYTES = 50 * 1024 * 1024
+MAX_COUNTER = 2**52
 _HEADER = b"SQLite format 3\x00"
 
 
 def create_backup(db: Database, directory: Path, label: str = "backup") -> Path:
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
     target = directory / backup_name(label)
+    migrate.check_is_ours(db.path)
     with db.exclusive():
         copy_database(db.path, target)
     target.chmod(0o600)
@@ -31,13 +44,19 @@ def backup_bytes(db: Database) -> bytes:
         return target.read_bytes()
 
 
-def restore(db: Database, content: bytes, backups_dir: Path) -> Path:
-    """Replace all data with `content`; returns the safety backup of what was there before."""
-    if len(content) > MAX_BYTES:
-        raise ValidationError(f"O arquivo passa do limite de {MAX_BYTES // 1024 // 1024} MB.")
-    if not content.startswith(_HEADER):
-        raise ValidationError("O arquivo enviado não é um backup do MyBudget.")
+def restore(
+    db: Database,
+    content: bytes,
+    backups_dir: Path,
+    expected_epoch: str | None = None,
+    *,
+    max_bytes: int | None = -1,
+) -> Path:
+    """Replace all data with `content`; returns the safety backup of what was there before.
 
+    `expected_epoch` makes a repeated click fail instead of backing up the data it just restored.
+    """
+    _check_upload(content, MAX_BYTES if max_bytes == -1 else max_bytes)
     with TemporaryDirectory(dir=db.path.parent) as scratch:
         candidate = Path(scratch) / "candidate.db"
         candidate.write_bytes(content)
@@ -46,10 +65,45 @@ def restore(db: Database, content: bytes, backups_dir: Path) -> Path:
         backups_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         safety = backups_dir / backup_name("antes-de-restaurar")
         with db.exclusive():
+            if expected_epoch is not None and _epoch(db.path) != expected_epoch:
+                raise ConflictError("Os dados já foram restaurados. Recarregue a página antes de restaurar de novo.")
             copy_database(db.path, safety)
             copy_database(candidate, db.path)
         safety.chmod(0o600)
         return safety
+
+
+def recover(path: Path, content: bytes, backups_dir: Path) -> Path:
+    """Restore over a file that cannot be opened. It is set aside, never deleted."""
+    _check_upload(content, None)
+    with TemporaryDirectory(dir=path.parent) as scratch:
+        candidate = Path(scratch) / "candidate.db"
+        candidate.write_bytes(content)
+        candidate.chmod(0o600)
+        _prepare(candidate, Path(scratch) / "reference.db")
+
+        backups_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        aside = backups_dir / backup_name("ilegivel")
+        os.replace(path, aside)
+        journal = path.with_name(f"{path.name}-journal")
+        if journal.exists():
+            os.replace(journal, aside.with_name(f"{aside.name}-journal"))
+        os.replace(candidate, path)
+        return aside
+
+
+def _check_upload(content: bytes, max_bytes: int | None) -> None:
+    if max_bytes is not None and len(content) > max_bytes:
+        raise ValidationError(
+            f"O arquivo passa de {max_bytes // 1024 // 1024} MB. Restaure pelo terminal: make restore FILE=arquivo.db"
+        )
+    if not content.startswith(_HEADER):
+        raise ValidationError("O arquivo enviado não é um backup do MyBudget.")
+
+
+def _epoch(path: Path) -> str:
+    with closing(sqlite3.connect(path, timeout=1)) as connection:
+        return str(connection.execute("SELECT epoch FROM meta WHERE id = 1").fetchone()[0])
 
 
 def _schema(connection: sqlite3.Connection) -> set[tuple[str, str, str]]:
@@ -86,5 +140,45 @@ def _prepare(candidate: Path, reference: Path) -> None:
             if changed != 1:
                 raise ValidationError("O backup está incompleto.")
             connection.commit()
-    except sqlite3.DatabaseError as error:
+        _check_content(candidate)
+    except (sqlite3.Error, SQLAlchemyError, CommandError, UnicodeError, ValueError, TypeError, OverflowError) as error:
         raise ValidationError("O backup está danificado ou incompleto.") from error
+
+
+def _check_content(candidate: Path) -> None:
+    """integrity_check says the file is sound; this says the app can work with what is in it."""
+    with closing(sqlite3.connect(candidate)) as connection:
+        for table in Base.metadata.sorted_tables:
+            for column in table.columns:
+                rule = _rule(column)
+                if column.nullable:
+                    rule = f"({column.name} IS NULL OR ({rule}))"
+                # Names come from our own models, never from the file.
+                query = f'SELECT 1 FROM "{table.name}" WHERE NOT coalesce(({rule}), 0) LIMIT 1'  # noqa: S608
+                if connection.execute(query).fetchone():
+                    raise ValidationError(f"O backup tem valores inválidos em {table.name}.{column.name}.")
+            connection.execute(f'SELECT * FROM "{table.name}"').fetchall()  # noqa: S608 - decodes every text
+        if connection.execute(
+            "SELECT 1 FROM sqlite_sequence WHERE typeof(seq) != 'integer' OR seq NOT BETWEEN 0 AND ? LIMIT 1",
+            (MAX_COUNTER,),
+        ).fetchone():
+            raise ValidationError("O backup tem contadores inválidos.")
+
+    engine = make_engine(candidate)
+    try:
+        with Session(engine) as session:
+            for asset_id in session.scalars(select(Asset.id)).all():
+                check_timeline(session, asset_id)
+    finally:
+        engine.dispose()
+
+
+def _rule(column: Column[Any]) -> str:
+    name = column.name
+    if isinstance(column.type, Date):
+        return f"typeof({name}) = 'text' AND {name} BETWEEN '{MIN_DATE}' AND '{MAX_DATE}' AND date({name}) IS {name}"
+    if isinstance(column.type, String):
+        return f"typeof({name}) = 'text'"
+    if name in ("revision", "version", "id") or name.endswith("_id"):
+        return f"typeof({name}) = 'integer' AND {name} BETWEEN 0 AND {MAX_COUNTER}"
+    return f"typeof({name}) = 'integer'"

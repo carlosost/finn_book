@@ -89,7 +89,17 @@ def layout(ctx: Context) -> html.Div:
                 html.Div(
                     [
                         dbc.Button("Excluir preço", id="price-delete", color="danger", outline=True, disabled=True),
-                        html.Span("Os 2.000 mais recentes", className="tile-note"),
+                        html.Label("Filtrar preços por ativo", htmlFor="price-filter", className="visually-hidden"),
+                        dbc.Select(
+                            id="price-filter",
+                            options=[
+                                {"label": "Todos os ativos", "value": "all"},
+                                *({"label": item.ticker, "value": str(item.id)} for item in assets.list_assets(ctx.db)),
+                            ],
+                            value="all",
+                            className="w-auto",
+                        ),
+                        html.Span("Os 2.000 mais recentes do filtro", className="tile-note"),
                     ],
                     className="toolbar",
                 ),
@@ -115,7 +125,6 @@ def _asset_id(value: str | None) -> int | None:
 
 def register(app: Dash, ctx: Context) -> None:
     @app.callback(
-        Output("market-epoch", "data"),
         Output("price-asset", "options"),
         Output("split-asset", "options"),
         Output("price-grid", "rowData"),
@@ -123,9 +132,9 @@ def register(app: Dash, ctx: Context) -> None:
         Output("split-grid", "rowData"),
         Output("split-grid", "selectedRows"),
         Input("changed", "data"),
-        Input("price-save", "id"),
+        Input("price-filter", "value"),
     )
-    def tables(_changed: str, _mounted: str) -> tuple[Any, ...]:
+    def tables(_changed: str, shown: str | None) -> tuple[Any, ...]:
         epoch = ctx.db.state().epoch
         known = assets.list_assets(ctx.db)
         price_rows = [
@@ -139,7 +148,7 @@ def register(app: Dash, ctx: Context) -> None:
                 "close_e6": item.close_e6,
                 "source": SOURCE.get(item.source, item.source),
             }
-            for item in prices.list_prices(ctx.db, None)
+            for item in prices.list_prices(ctx.db, _asset_id(shown))
         ]
         split_rows = [
             {
@@ -149,13 +158,14 @@ def register(app: Dash, ctx: Context) -> None:
                 "date": item.ex_date.isoformat(),
                 "ticker": item.ticker,
                 "ratio": f"{item.denominator} : {item.numerator}",
+                "numerator": item.numerator,
+                "denominator": item.denominator,
                 "cash": item.cash_in_lieu_cents,
                 "source": SOURCE.get(item.source, item.source),
             }
             for item in prices.list_splits(ctx.db)
         ]
         return (
-            epoch,
             [{"label": item.ticker, "value": str(item.id)} for item in known],
             [{"label": item.ticker, "value": str(item.id)} for item in known if not item.is_index],
             price_rows,
@@ -219,7 +229,7 @@ def register(app: Dash, ctx: Context) -> None:
                 dates.parse_date(day),
                 money.parse_quantity(new),
                 money.parse_quantity(old),
-                money.parse_brl(cash) if cash else 0,
+                money.parse_optional_brl(cash),
             )
         except DomainError as error:
             return ui.error_alert(error), no_update, no_update

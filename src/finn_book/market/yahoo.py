@@ -11,11 +11,27 @@ from finn_book.domain.positions import Split
 from finn_book.market.base import QuoteError, Quotes
 
 log = logging.getLogger(__name__)
+MAX_RATIO_TERM = 100_000
+RATIO_TOLERANCE = Fraction(11, 10_000_000)
 INDEX_SYMBOLS = {"IBOV": "^BVSP"}
 
 
 def is_available() -> bool:
     return importlib.util.find_spec("yfinance") is not None
+
+
+def split_ratio(value: float) -> Fraction:
+    """The exact ratio behind a float: an inexact one would floor share counts wrongly."""
+    exact = Fraction(str(value))
+    candidates = [exact.limit_denominator(1000)]
+    if exact < 1:
+        candidates.append(Fraction(1, max(1, round(1 / exact))))
+    candidates.append(exact.limit_denominator(MAX_RATIO_TERM))
+    for ratio in candidates:
+        representable = 0 < ratio.numerator <= MAX_RATIO_TERM and ratio.denominator <= MAX_RATIO_TERM
+        if representable and abs(ratio - exact) <= exact * RATIO_TOLERANCE:
+            return ratio
+    raise QuoteError("A fonte informou um desdobramento que não sei representar. Nada foi alterado.")
 
 
 class YahooProvider:
@@ -57,7 +73,7 @@ class YahooProvider:
         if "Stock Splits" in frame:
             for day, value in zip(days, frame["Stock Splits"], strict=True):
                 if math.isfinite(value) and value > 0:
-                    ratio = Fraction(str(float(value))).limit_denominator(1000)
-                    if ratio > 0 and ratio != 1:
+                    ratio = split_ratio(float(value))
+                    if ratio != 1:
                         splits.append(Split(day, ratio.numerator, ratio.denominator))
         return Quotes(closes, splits)

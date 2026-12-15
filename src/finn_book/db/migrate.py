@@ -19,6 +19,12 @@ class SchemaError(DomainError):
     pass
 
 
+DAMAGED = (
+    "O banco de dados está danificado ou não é SQLite. Nada foi alterado. "
+    "Para voltar a um backup: make restore FILE=arquivo.db"
+)
+
+
 def _config(scripts: Path) -> Config:
     config = Config()
     config.set_main_option("script_location", str(scripts).replace("%", "%%"))
@@ -46,14 +52,16 @@ def check_is_ours(path: Path, scripts: Path = MIGRATIONS) -> None:
             tables = {row[0] for row in connection.execute("SELECT name FROM sqlite_master")}
             if not tables:
                 return
+            if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+                raise SchemaError(DAMAGED)
             app_id = connection.execute("PRAGMA application_id").fetchone()[0]
             if app_id != APPLICATION_ID or "alembic_version" not in tables:
                 raise SchemaError("Este arquivo não é um banco de dados do MyBudget.")
             stored = {row[0] for row in connection.execute("SELECT version_num FROM alembic_version")}
         finally:
             connection.close()
-    except sqlite3.DatabaseError as error:
-        raise SchemaError("O banco de dados está danificado ou não é SQLite. Nada foi alterado.") from error
+    except (sqlite3.Error, UnicodeError) as error:
+        raise SchemaError(DAMAGED) from error
 
     known = {script.revision for script in ScriptDirectory.from_config(_config(scripts)).walk_revisions()}
     if not stored or not stored <= known:
