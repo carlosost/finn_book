@@ -40,6 +40,8 @@ class Settings:
     port: int = DEFAULT_PORT
     # The port the browser uses; differs from `port` behind a Docker port mapping.
     public_port: int = DEFAULT_PORT
+    # How to turn quotes on depends on how the app is being run.
+    quotes_howto: str = "make serve-quotes"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -48,6 +50,7 @@ class Settings:
             host=os.environ.get("FINN_HOST") or LOOPBACK,
             port=port,
             public_port=_env_port("FINN_PUBLIC_PORT", port),
+            quotes_howto=os.environ.get("FINN_QUOTES_HOWTO") or "make serve-quotes",
         )
 
     @property

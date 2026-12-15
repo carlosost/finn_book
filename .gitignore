@@ -22,3 +22,6 @@ htmlcov/
 
 # commercially licensed fonts shipped with the legacy stocks app
 nexa-*
+
+# downloaded test tools
+/.cache/

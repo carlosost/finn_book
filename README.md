@@ -8,9 +8,13 @@ do seu computador, a menos que você habilite e clique em "Atualizar cotações"
 Requisitos: macOS ou Linux e [uv](https://docs.astral.sh/uv/) (o uv baixa o Python 3.13).
 
 ```bash
+git clone https://github.com/carlosost/finn_book.git
+cd finn_book
 make sync     # instala
 make serve    # abre em http://127.0.0.1:8050
 ```
+
+Para atualizar: `git pull --ff-only && make sync`. Um backup é feito antes de qualquer migração.
 
 O app começa vazio, com categorias padrão. Antes de lançar, informe em **Configurações > Saldo inicial** quanto
 havia em caixa. Para experimentar com dados de exemplo, pare o servidor e rode
@@ -53,6 +57,10 @@ caixa = saldo inicial
 - Lance taxas de corretagem como despesa e proventos como receita, para o caixa bater com o extrato.
 - Data futura é sempre pendente.
 
+### Como digitar tickers
+
+`PETR4F`, do mercado fracionário, é gravado como `PETR4`: é a mesma ação.
+
 ### O que o app não faz
 
 - Resultado e preço médio **não servem para imposto de renda**: não há taxas, proventos nem custo de bonificação.
@@ -64,7 +72,8 @@ caixa = saldo inicial
 ## Cotações (opcional)
 
 ```bash
-make serve-quotes
+make serve-quotes         # sem Docker
+make docker-up QUOTES=1   # no Docker
 ```
 
 Habilita o botão em Investimentos > Preços e eventos. A fonte é o Yahoo Finance via
@@ -122,6 +131,9 @@ login, e outros containers na mesma rede Docker conseguem acessar o app.
 
 ## Documentação
 
+- [Como contribuir](CONTRIBUTING.md)
+- [Segurança](SECURITY.md)
+- [Mudanças por versão](CHANGELOG.md)
 - [Arquitetura](docs/ARCHITECTURE.md)
 - [Dados, backup e migrações](docs/DATA.md)
 - [Revisão do projeto original e correções](docs/REVIEW.md) (em inglês)
@@ -138,9 +150,9 @@ O código deste app é distribuído sob a [licença MIT](LICENSE). Ela **não** 
 
 - O conteúdo do projeto original, visível no histórico e na tag `baseline` (código, imagens e planilhas dos
   tutoriais, a biblioteca tvdatafeed e o histórico de preços).
-- `src/finn_book/demo/prices.csv`, cotações reais obtidas do TradingView, sujeitas aos
-  [termos do TradingView](https://www.tradingview.com/policies/).
+- Cotações reais do TradingView presentes no histórico anterior à 1.0.0 (inclusive em versões antigas de
+  `src/finn_book/demo/prices.csv`), sujeitas aos [termos do TradingView](https://www.tradingview.com/policies/).
 - `src/finn_book/demo/ibov_weights.csv`, composição do índice, que pertence à B3.
 - `src/finn_book/web/assets/00-bootstrap.min.css`, sob a licença MIT do Bootstrap, incluída na mesma pasta.
 
-Os lançamentos e as operações da demonstração são fictícios e não descrevem uma pessoa real.
+Os lançamentos, as operações e os preços da demonstração são fictícios e não descrevem uma pessoa nem o mercado real.

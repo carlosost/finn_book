@@ -20,6 +20,7 @@ from finn_book.services.trades import check_timeline, to_split, to_trade
 
 log = logging.getLogger(__name__)
 MAX_CLOSE_E6 = MAX_PRICE_E6 * 10
+RECENT_LIMIT = 2000
 SAME_EVENT_WINDOW = timedelta(days=10)
 CENT_E6 = 10_000
 
@@ -69,11 +70,11 @@ def _check_payment(ex_date: date, cents: int, paid: date | None) -> None:
         raise ValidationError("O recebimento das frações deve ficar entre a data ex e hoje.")
 
 
-def list_prices(db: Database, asset_id: int | None, limit: int = 2000) -> list[PriceView]:
+def list_prices(db: Database, asset_id: int | None) -> list[PriceView]:
+    """Everything for one asset; only the most recent when mixing all of them."""
     with db.read() as session:
-        query = select(PriceRow, Asset).join(Asset).order_by(PriceRow.date.desc(), Asset.ticker).limit(limit)
-        if asset_id is not None:
-            query = query.where(PriceRow.asset_id == asset_id)
+        query = select(PriceRow, Asset).join(Asset).order_by(PriceRow.date.desc(), Asset.ticker)
+        query = query.limit(RECENT_LIMIT) if asset_id is None else query.where(PriceRow.asset_id == asset_id)
         return [
             PriceView(asset.id, asset.ticker, asset.kind == "index", row.date, row.close_e6, row.source)
             for row, asset in session.execute(query)

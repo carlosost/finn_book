@@ -106,6 +106,7 @@ def grid(component_id: str, columns: Sequence[Mapping[str, Any]], *, selectable:
         "paginationPageSizeSelector": False,
         "localeText": GRID_TEXT,
         "suppressCellFocus": False,
+        "accentedSort": True,
     }
     if selectable:
         options["rowSelection"] = {"mode": "singleRow", "checkboxes": True, "enableClickSelection": True}

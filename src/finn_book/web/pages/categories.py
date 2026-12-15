@@ -34,6 +34,7 @@ def layout(ctx: Context) -> html.Div:
             html.Div(dbc.Button("Adicionar", id="category-add", color="primary"), className="full"),
         ],
         className="form-grid",
+        **{"data-submit": "category-add"},
     )
     rename = dbc.Modal(
         [
@@ -41,7 +42,10 @@ def layout(ctx: Context) -> html.Div:
             dbc.ModalBody(
                 [
                     html.Div(id="category-rename-error"),
-                    ui.field("Nome", dbc.Input(id="category-rename-name"), "category-rename-name"),
+                    html.Div(
+                        ui.field("Nome", dbc.Input(id="category-rename-name"), "category-rename-name"),
+                        **{"data-submit": "category-rename-save"},
+                    ),
                 ]
             ),
             dbc.ModalFooter(dbc.Button("Salvar", id="category-rename-save", color="primary")),

@@ -103,6 +103,7 @@ def _opening_panel(current: cash.Opening | None) -> html.Section:
                 ui.field("No começo do dia", ui.date_input("opening-date", day), "opening-date"),
             ],
             className="form-grid mb-3",
+            **{"data-submit": "opening-save"},
         ),
         html.Div(
             [

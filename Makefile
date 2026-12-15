@@ -8,13 +8,16 @@ PY        := .venv/bin/python
 RUN_DIR   := .run
 PID_FILE  := $(RUN_DIR)/server.pid
 LOG_FILE  := $(RUN_DIR)/server.log
-COMPOSE    = PORT=$(or $(PORT),8050) docker compose
+QUOTES    ?=
+COMPOSE    = PORT=$(or $(PORT),8050) QUOTES=$(if $(QUOTES),1) docker compose
+SCAN_IMAGE := finn-book:scan
+GRYPE      := anchore/grype@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c
 # True only while the recorded pid is alive AND is this app, so a recycled pid is never killed.
 RUNNING    = [ -f $(PID_FILE) ] && ps -p "$$(cat $(PID_FILE))" -o command= 2>/dev/null | grep -q -- '-m finn_book'
 
 .DEFAULT_GOAL := help
 .PHONY: help sync serve serve-quotes start stop status logs demo backup restore new \
-        lint fmt typecheck test e2e e2e-install audit check docker-up docker-down docker-logs docker-backup clean
+        lint fmt typecheck test e2e e2e-install audit check docker-up docker-down docker-logs docker-backup image-scan clean
 
 help: ## Lista os alvos disponíveis
 	@grep -hE '^[a-z0-9_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
@@ -65,11 +68,11 @@ new: $(PY) ## Começa do zero, só quando o banco sumiu
 
 lint: $(PY) ## Ruff (lint e formato)
 	$(PY) -m ruff check .
-	$(PY) -m ruff format --check src tests
+	$(PY) -m ruff format --check src tests scripts
 
 fmt: $(PY) ## Formata e corrige o que é seguro
 	$(PY) -m ruff check --fix .
-	$(PY) -m ruff format src tests
+	$(PY) -m ruff format src tests scripts
 
 typecheck: $(PY) ## Mypy estrito
 	$(PY) -m mypy
@@ -79,6 +82,7 @@ test: $(PY) ## Testes com cobertura mínima de 90% em domínio e serviços
 
 e2e-install: $(PY) ## Baixa o Chromium dos testes de navegador
 	$(PY) -m playwright install --only-shell chromium
+	$(PY) scripts/fetch_axe.py
 
 e2e: $(PY) ## Testes em navegador real
 	$(PY) -m pytest -q -m e2e
@@ -90,7 +94,15 @@ audit: $(PY) ## Vulnerabilidades conhecidas nas versões travadas
 
 check: lint typecheck test audit ## Tudo que precisa passar antes de um commit
 
-docker-up: ## Sobe o container, com os dados em um volume
+image-scan: ## Constrói a imagem (com cotações) e falha em CVE alto ou crítico que tenha correção
+	docker build --pull --no-cache --build-arg QUOTES=1 -t $(SCAN_IMAGE) .
+	docker run --rm --read-only --tmpfs /tmp --tmpfs /data:uid=10001,gid=10001 $(SCAN_IMAGE) finn-book demo
+	dir=$$(mktemp -d "$${TMPDIR:-/tmp}/finn-scan.XXXXXX") && \
+		trap 'rm -f "$$dir/image.tar"; rmdir "$$dir"' EXIT && \
+		docker save $(SCAN_IMAGE) -o "$$dir/image.tar" && chmod 755 "$$dir" && chmod 644 "$$dir/image.tar" && \
+		docker run --rm -v "$$dir:/scan:ro" $(GRYPE) docker-archive:/scan/image.tar --only-fixed --fail-on high
+
+docker-up: ## Sobe o container, com os dados em um volume (QUOTES=1 habilita cotações)
 	$(COMPOSE) up --build --detach --wait
 	@echo "MyBudget em http://127.0.0.1:$(or $(PORT),8050)"
 

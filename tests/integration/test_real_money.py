@@ -114,7 +114,7 @@ def test_a1_demo_reference(db):
     demo.load_demo(db)
     position = cash.cash_position(db)
     assert (position.balance, position.projected) == (3_220_300, 1_020_300)
-    assert net_worth(db) == 4_538_300  # 41.470 of cash flow + 629 realized + 3.284 unrealized
+    assert net_worth(db) == 4_420_300  # 41.470 of cash flow + 629 realized + 2.104 unrealized
 
 
 def _database_at_0001(tmp_path):

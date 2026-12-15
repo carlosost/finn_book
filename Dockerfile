@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-FROM python:3.13-slim-bookworm AS builder
+FROM python:3.13-slim-trixie AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.1 /uv /bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
@@ -8,13 +8,17 @@ ENV UV_COMPILE_BYTECODE=1 \
     UV_PROJECT_ENVIRONMENT=/app/.venv
 WORKDIR /app
 
+# Set to anything to include the optional Yahoo quotes.
+ARG QUOTES=
 COPY pyproject.toml uv.lock ./
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-install-project ${QUOTES:+--extra quotes}
 COPY README.md LICENSE ./
 COPY src ./src
-RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable
+RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-dev --no-editable ${QUOTES:+--extra quotes}
 
-FROM python:3.13-slim-bookworm
+FROM python:3.13-slim-trixie
+# The base image lags behind Debian's security updates; pip is not needed at run time.
+RUN apt-get update && apt-get upgrade -y && rm -rf /var/lib/apt/lists/* && pip uninstall -y pip
 RUN useradd --create-home --uid 10001 app && install -d -o app -g app -m 700 /data
 COPY --from=builder /app/.venv /app/.venv
 WORKDIR /app
@@ -24,7 +28,8 @@ ENV PATH="/app/.venv/bin:$PATH" \
     FINN_DATA_DIR=/data \
     FINN_HOST=0.0.0.0 \
     FINN_PORT=8050 \
-    FINN_COMMAND="docker compose run --rm app finn-book"
+    FINN_COMMAND="docker compose run --rm app finn-book" \
+    FINN_QUOTES_HOWTO="make docker-up QUOTES=1"
 USER app
 VOLUME /data
 EXPOSE 8050

@@ -408,7 +408,7 @@ def test_layout_and_screenshots(start, context, tmp_path, width, theme):
     for path in PAGES:
         visit(page, url, path)
         if path == "/":
-            for amount in ("32.203,00", "10.203,00", "13.180,00", "45.383,00"):
+            for amount in ("32.203,00", "10.203,00", "12.000,00", "44.203,00"):
                 expect(page.locator("#dash-position")).to_contain_text(amount)
             expect(page.locator(".main-svg").first).to_be_visible()
         page.wait_for_timeout(700)
@@ -569,3 +569,92 @@ def test_n8_manual_choice_replaces_the_automatic_one(start, context):
     page.locator("#entry-date").fill(today)
     page.wait_for_timeout(300)
     expect(page.locator("#entry-settled")).not_to_be_checked()
+
+
+def test_b10_enter_submits(start, context):
+    url = start()
+    page = context.new_page()
+    visit(page, url, "/categorias")
+    page.locator("#category-name").fill("Pelo Enter")
+    page.locator("#category-name").press("Enter")
+    expect(row(page, "category-grid", "Pelo Enter")).to_have_count(1)
+    settle(page)
+    select_row(page, "category-grid", "Pelo Enter")
+    page.locator("#category-rename").click()
+    expect(page.locator("#category-rename-name")).to_have_value("Pelo Enter")
+    page.locator("#category-rename-name").fill("Renomeada")
+    page.locator("#category-rename-name").press("Enter")
+    expect(row(page, "category-grid", "Renomeada")).to_have_count(1)
+
+    open_entry(page)
+    page.locator("#entry-new-category").fill("Criada na hora")
+    page.locator("#entry-new-category").press("Enter")
+    expect(page.locator("#entry-category option:checked")).to_have_text("Criada na hora")
+    expect(page.locator("#entry-modal")).to_be_visible()
+    page.locator("#entry-amount").fill("12")
+    page.locator("#entry-amount").press("Enter")
+    expect(page.locator("#entry-modal")).to_have_count(0)
+
+    visit(page, url, "/investimentos")
+    page.get_by_role("tab", name="Operações").click()
+    page.locator("#trade-new").click()
+    expect(page.locator("#trade-date")).not_to_have_value("")
+    for name, value in (("ticker", "PETR4F"), ("quantity", "7"), ("price", "30")):
+        page.locator(f"#trade-{name}").fill(value)
+    page.locator("#trade-price").press("Enter")
+    expect(row(page, "trade-grid", "PETR4")).to_have_count(1)
+
+
+def test_b9_keyboard_still_reaches_the_dropdown(start, context):
+    page = context.new_page()
+    visit(page, start())
+    page.locator("#dash-fixed").focus()
+    page.keyboard.press("Tab")
+    expect(page.locator("#dash-categories")).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(page.locator("#dash-categories")).to_have_attribute("aria-expanded", "true")
+
+
+AXE = Path(__file__).resolve().parents[2] / ".cache" / "axe.min.js"
+AXE_RUN = """async () => {
+    const rules = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"];
+    const found = await axe.run(document, { runOnly: rules });
+    return found.violations.flatMap((v) => v.nodes.map((n) => v.id + ": " + n.html.slice(0, 160)));
+}"""
+
+
+@pytest.mark.parametrize("theme", ["light", "dark"])
+def test_b9_accessibility(start, context, theme):
+    assert AXE.is_file(), "run make e2e-install"
+    url = start(demo=True)
+    page = context.new_page()
+    visit(page, url)
+    page.locator("#dark").set_checked(theme == "dark")
+    problems = set()
+
+    def scan(where):
+        page.wait_for_timeout(900)  # colours are read after transitions end
+        page.evaluate(AXE.read_text())
+        problems.update(f"{where}: {problem}" for problem in page.evaluate(AXE_RUN))
+
+    for path in PAGES:
+        visit(page, url, path)
+        scan(path)
+    visit(page, url, "/lancamentos")
+    select_row(page, "entries-grid", "Aluguel")
+    scan("selected row")
+    page.locator("#entries-delete").click()
+    expect(page.locator("#confirm-modal")).to_be_visible()
+    scan("confirm dialog")
+    visit(page, url, "/investimentos")
+    page.get_by_role("tab", name="Preços e eventos").click()
+    scan("market tab")
+    page.get_by_role("tab", name="Operações").click()
+    scan("trades tab")
+    page.locator("#trade-new").click()
+    expect(page.locator("#trade-modal")).to_be_visible()
+    scan("trade dialog")
+    visit(page, url)
+    open_entry(page)
+    scan("entry dialog")
+    assert sorted(problems) == []

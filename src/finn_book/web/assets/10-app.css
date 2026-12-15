@@ -100,3 +100,28 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 /* Nine columns have to fit at desktop width. */
 #portfolio-grid .ag-cell,
 #portfolio-grid .ag-header-cell { padding-inline: 8px; }
+
+/* Text that clears 4.5:1 on both page and card surfaces. */
+:root,
+[data-bs-theme="light"] {
+  --ink-link: #0a58ca;
+  --ink-danger: #b02a37;
+  --ink-secondary: #565e64;
+  --bs-link-color: #0a58ca;
+  --bs-link-color-rgb: 10, 88, 202;
+  --bs-code-color: #a52561;
+}
+[data-bs-theme="dark"] {
+  --ink-link: #6ea8fe;
+  --ink-danger: #ea868f;
+  --ink-secondary: #b6bec5;
+  --bs-link-color: #6ea8fe;
+  --bs-link-color-rgb: 110, 168, 254;
+  --bs-code-color: #e685b5;
+}
+.nav { --bs-nav-link-color: var(--ink-link); }
+.btn-outline-primary { --bs-btn-color: var(--ink-link); }
+.btn-outline-danger { --bs-btn-color: var(--ink-danger); }
+.btn-outline-secondary { --bs-btn-color: var(--ink-secondary); }
+.nav-tabs button.nav-link { color: var(--ink-link); }
+.nav-tabs button.nav-link.active { color: var(--bs-body-color); }

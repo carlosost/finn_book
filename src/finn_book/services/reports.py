@@ -90,7 +90,11 @@ def build_report(db: Database, filters: EntryFilter) -> Report:
             days[day][side] += cents
             groups[side][name] += cents
 
-    report.months = [(month, *_pair(values)) for month, values in sorted(months.items())]
+    if months:
+        month, last = min(months), max(months)
+        while month <= last:
+            report.months.append((month, *_pair(months.get(month, [0, 0]))))
+            month = date(month.year + month.month // 12, month.month % 12 + 1, 1)
     income = expense = 0
     for day, values in sorted(days.items()):
         income += values[0]

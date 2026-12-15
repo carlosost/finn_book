@@ -134,7 +134,8 @@ def run(args: argparse.Namespace) -> None:
     if args.command in (None, "serve"):
         if port := getattr(args, "port", None):
             settings = replace(settings, port=port, public_port=port)
-        serve(settings, getattr(args, "quotes", False))
+        wanted = os.environ.get("FINN_QUOTES", "").lower() in ("1", "true", "yes")
+        serve(settings, wanted or getattr(args, "quotes", False))
     elif args.command == "demo":
         with data_dir_lock(settings.data_dir):
             demo.load_demo(Database.open(settings.db_path))

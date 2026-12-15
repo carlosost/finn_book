@@ -1,3 +1,4 @@
+import unicodedata
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -29,21 +30,23 @@ class CategoryView:
         return self.ref.id
 
 
+def _alphabetical(name: str) -> tuple[str, str]:
+    plain = "".join(c for c in unicodedata.normalize("NFD", name) if unicodedata.category(c) != "Mn")
+    return plain.casefold(), name
+
+
 def list_categories(db: Database, kind: Kind | None = None) -> list[CategoryView]:
     with db.read() as session:
         epoch = session.get_one(Meta, 1).epoch
-        query = (
-            select(Category, func.count(Entry.id))
-            .outerjoin(Entry)
-            .group_by(Category.id)
-            .order_by(Category.kind.desc(), Category.name_key)
-        )
+        query = select(Category, func.count(Entry.id)).outerjoin(Entry).group_by(Category.id)
         if kind:
             query = query.where(Category.kind == kind.value)
-        return [
+        found = [
             CategoryView(Ref(epoch, row.id, row.version), Kind(row.kind), row.name, uses)
             for row, uses in session.execute(query)
         ]
+    # In Python: SQLite sorts by code point, which puts "Água" after "Saúde".
+    return sorted(found, key=lambda item: (item.kind is Kind.EXPENSE, _alphabetical(item.name)))
 
 
 def _name_and_key(name: str | None) -> tuple[str, str]:

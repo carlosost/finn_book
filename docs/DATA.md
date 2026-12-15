@@ -72,6 +72,7 @@ Para criar uma:
 Derivada dos CSVs do projeto original (tag git `baseline`):
 
 - Os 131 lançamentos, com as categorias em uso.
-- As 5 operações e 896 fechamentos de 01/08/2022 a 23/06/2023, da única parte íntegra do histórico original.
-  TTEN3 é aproximado até 14/02/2023.
+- As 5 operações.
+- Preços **fictícios** de 01/08/2022 a 23/06/2023, gerados por `scripts/build_demo_prices.py`: um passeio aleatório
+  com semente, preso aos preços das próprias operações. Não são cotações.
 - Pesos do IBOV com a coluna corrompida reparada (soma exatamente 100).

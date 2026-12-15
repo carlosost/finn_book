@@ -2,11 +2,15 @@ name: finn-book
 
 services:
   app:
-    build: .
+    build:
+      context: .
+      args:
+        QUOTES: "${QUOTES:-}"
     image: finn-book:local
     init: true
     environment:
       FINN_PUBLIC_PORT: "${PORT:-8050}"
+      FINN_QUOTES: "${QUOTES:-}"
     ports:
       # Loopback only: there is no login.
       - "127.0.0.1:${PORT:-8050}:8050"

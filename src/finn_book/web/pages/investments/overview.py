@@ -106,7 +106,7 @@ def _warning(data: portfolio.Portfolio) -> Any:
         return ui.empty("Nenhuma operação ainda. Registre a primeira em Operações.")
     parts = []
     if data.has_demo_prices:
-        parts.append("Há cotações de demonstração (TTEN3 é aproximado até 14/02/2023).")
+        parts.append("Há cotações de demonstração: são fictícias, não são preços de mercado.")
     if data.as_of:
         parts.append(f"Dados até {format_date(data.as_of)}.")
     return dbc.Alert(" ".join(parts), color="secondary", className="py-2")

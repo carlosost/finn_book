@@ -12,7 +12,7 @@ from finn_book.web.context import Context
 
 SOURCE = {"manual": "Manual", "yahoo": "Yahoo", "demo": "Demonstração"}
 PRICE_COLUMNS: list[dict[str, Any]] = [
-    {"field": "date", "headerName": "Data", "minWidth": 120, **ui.DATE},
+    {"field": "date", "headerName": "Data", "minWidth": 120, "filter": True, **ui.DATE},
     {"field": "ticker", "headerName": "Ativo", "filter": True},
     {"field": "close_e6", "headerName": "Fechamento", "minWidth": 140, **ui.PRICE},
     {"field": "source", "headerName": "Origem"},
@@ -37,7 +37,7 @@ def _quotes(ctx: Context) -> html.Section:
     else:
         text = (
             "A busca de cotações está desligada e nada sai deste computador. "
-            "Para ativá-la, inicie com `make serve-quotes`. Os preços manuais sempre funcionam."
+            f"Para ativá-la, inicie com `{ctx.settings.quotes_howto}`. Os preços manuais sempre funcionam."
         )
     button = dbc.Button("Atualizar cotações", id="quotes-refresh", color="primary", disabled=not ctx.provider)
     return ui.panel(html.P(text), button, html.Div(id="quotes-result", className="mt-3"), title="Cotações")
@@ -52,6 +52,7 @@ def _price_form() -> html.Div:
             html.Div(dbc.Button("Salvar preço", id="price-save", color="primary"), className="full"),
         ],
         className="form-grid",
+        **{"data-submit": "price-save"},
     )
 
 
@@ -82,6 +83,7 @@ def _split_form() -> html.Div:
             ),
         ],
         className="form-grid",
+        **{"data-submit": "split-save"},
     )
 
 
@@ -105,14 +107,13 @@ def layout(ctx: Context) -> html.Div:
                         html.Label("Filtrar preços por ativo", htmlFor="price-filter", className="visually-hidden"),
                         dbc.Select(
                             id="price-filter",
-                            options=[
-                                {"label": "Todos os ativos", "value": "all"},
-                                *({"label": item.ticker, "value": str(item.id)} for item in assets.list_assets(ctx.db)),
-                            ],
+                            options=_filter_options(assets.list_assets(ctx.db)),
                             value="all",
                             className="w-auto",
                         ),
-                        html.Span("Os 2.000 mais recentes do filtro", className="tile-note"),
+                        html.Span(
+                            "Todos: os 2.000 mais recentes. Escolha um ativo para ver tudo.", className="tile-note"
+                        ),
                     ],
                     className="toolbar",
                 ),
@@ -135,12 +136,17 @@ def layout(ctx: Context) -> html.Div:
     )
 
 
+def _filter_options(known: list[assets.AssetView]) -> list[dict[str, str]]:
+    return [{"label": "Todos os ativos", "value": "all"}, *({"label": a.ticker, "value": str(a.id)} for a in known)]
+
+
 def _asset_id(value: str | None) -> int | None:
     return int(value) if value and str(value).isdecimal() else None
 
 
 def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of small callbacks
     @app.callback(
+        Output("price-filter", "options"),
         Output("price-asset", "options"),
         Output("split-asset", "options"),
         Output("price-grid", "rowData"),
@@ -183,6 +189,7 @@ def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of sm
             for item in prices.list_splits(ctx.db)
         ]
         return (
+            _filter_options(known),
             [{"label": item.ticker, "value": str(item.id)} for item in known],
             [{"label": item.ticker, "value": str(item.id)} for item in known if not item.is_index],
             price_rows,

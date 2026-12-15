@@ -46,16 +46,19 @@ def layout() -> html.Div:
             ),
             field("Data", date_input("entry-date"), "entry-date"),
             field("Categoria", dbc.Select(id="entry-category", options=[]), "entry-category", "full"),
-            field(
-                "Nova categoria (opcional)",
-                dbc.InputGroup(
-                    [
-                        dbc.Input(id="entry-new-category", maxLength=categories.NAME_LIMIT),
-                        dbc.Button("Criar", id="entry-add-category", color="secondary", outline=True),
-                    ]
+            html.Div(
+                field(
+                    "Nova categoria (opcional)",
+                    dbc.InputGroup(
+                        [
+                            dbc.Input(id="entry-new-category", maxLength=categories.NAME_LIMIT),
+                            dbc.Button("Criar", id="entry-add-category", color="secondary", outline=True),
+                        ]
+                    ),
+                    "entry-new-category",
                 ),
-                "entry-new-category",
-                "full",
+                className="full",
+                **{"data-submit": "entry-add-category"},
             ),
             field(
                 "Descrição (opcional)",
@@ -67,6 +70,7 @@ def layout() -> html.Div:
             dbc.Switch(id="entry-fixed", label="Fixo (só um marcador, não se repete)", value=False),
         ],
         className="form-grid",
+        **{"data-submit": "entry-save"},
     )
     return html.Div(
         [

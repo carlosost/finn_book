@@ -60,7 +60,7 @@ def test_categories_used_by_entries_are_listed(seeded):
 def test_portfolio_reference_numbers(seeded):
     result = portfolio.build_portfolio(seeded)
     assert {p.ticker: p.quantity for p in result.positions} == {"WEGE3": 200, "MGLU3": 200, "TTEN3": 400}
-    assert (round(result.value), round(result.realized), round(result.unrealized)) == (1_318_000, 62_900, 328_400)
+    assert (round(result.value), round(result.realized), round(result.unrealized)) == (1_200_000, 62_900, 210_400)
     assert result.as_of == date(2023, 6, 23)
 
 

@@ -12,7 +12,7 @@ from finn_book.db.models import Asset
 from finn_book.domain.errors import ValidationError
 
 # B3 cash market: four characters starting with a letter, one or two digits. The index has no digits.
-_TICKER = re.compile(r"[A-Z][A-Z0-9]{3}[0-9]{1,2}")
+_TICKER = re.compile(r"([A-Z][A-Z0-9]{3}[0-9]{1,2})F?")
 INDEX = "IBOV"
 NO_SECTOR = "Fora do IBOV de referência"
 
@@ -40,9 +40,11 @@ def index_weights() -> tuple[Weight, ...]:
 
 def normalize_ticker(value: str | None) -> str:
     ticker = (value or "").strip().upper().removesuffix(".SA")
-    if not _TICKER.fullmatch(ticker):
+    match = _TICKER.fullmatch(ticker)
+    if not match:
         raise ValidationError("Ticker inválido. Use o código da B3, como PETR4 ou SANB11.")
-    return ticker
+    # A trailing F is only the fractional market, as printed on brokerage notes: the same share.
+    return match[1]
 
 
 def get_or_create(session: Session, ticker: str) -> Asset:

@@ -59,6 +59,7 @@ def layout(ctx: Context) -> html.Div:
             ),
         ],
         className="form-grid",
+        **{"data-submit": "trade-save"},
     )
     return html.Div(
         [

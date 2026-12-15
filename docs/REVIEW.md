@@ -87,7 +87,7 @@ Kept: uv and its lockfile, the Makefile approach, the multi-stage non-root image
 ## Changes to the approved design found during execution
 
 - **Return formula.** The planned `(V + sells) / (Vprev + buys) - 1` reported a 10% gain as 0.09% on a day with a
-  large purchase. Purchase days are now two periods. The demo return is 53.13%, cross-checked independently.
+  large purchase. Purchase days are now two periods. The return on the demo seed of that time was 53.13%, cross-checked independently.
 - **Quote source limit.** A live test showed that Yahoo also back-adjusts for events it does not report (rights
   issues), so some old "as traded" prices cannot be reconstructed. Documented in the README and in the app.
 
@@ -132,3 +132,19 @@ issue and four smaller ones, also fixed (`test_p1_*` to `test_p3_*`, and one hin
 
 One design change came from it: data in the old `data/` folder is never copied automatically. The app stops and
 prints the command that brings it over.
+
+## Pre-1.0 audit, part B: a good public 1.0
+
+| Item | Fix | Proof |
+| --- | --- | --- |
+| B9 accessibility | Labels, ARIA, focus and contrast fixed | `test_b9_accessibility` |
+| B10 Enter | Submits every form (not restore) | `test_b10_enter_submits` |
+| B11 `PETR4F` | Stored as `PETR4` | `test_b11_*` |
+| B12 prices | Filter refreshes; one asset shows all prices (closes R11) | `test_b12_*` |
+| B13 order | Empty months shown; accent-aware sort | `test_b13_*` |
+| B14 Docker | Debian 13, patched; optional quotes; built and scanned in CI | `make image-scan` |
+| B15 new CVEs | Weekly CI; grouped fix PRs | `test_b15_*` |
+| B16 public docs | Clone step, contributing, security, changelog | `test_b16_*` |
+| B17 TradingView prices | Synthetic demo prices; earlier history is unchanged | `test_b17_*` |
+
+The image still carries Debian CVEs that have no fix available. The scan fails only on those that can be fixed.

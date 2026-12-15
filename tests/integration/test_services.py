@@ -185,7 +185,8 @@ def test_report_totals_and_filters(db):
     total = report.overall
     assert (total.balance, total.income_pending, total.expense_pending, total.projected) == (6000, 3000, 500, 8500)
     # H4: the same month of two years must not merge
-    assert [m for m, _, _ in report.months] == [date(2025, 3, 1), date(2026, 3, 1)]
+    assert [m for m, income, out in report.months if income or out] == [date(2025, 3, 1), date(2026, 3, 1)]
+    assert len(report.months) == 13  # B13: empty months in between are shown
     assert len(entries.list_entries(db, entries.EntryFilter(kind=Kind.INCOME, settled=False))) == 1
 
 
