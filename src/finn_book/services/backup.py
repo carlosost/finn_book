@@ -6,23 +6,13 @@ import uuid
 from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
 
-from alembic.util import CommandError
-from sqlalchemy import Column, Date, String, select
-from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
-
-from finn_book.db import migrate
-from finn_book.db.connection import connect_existing, make_engine
+from finn_book.db import migrate, restorable
+from finn_book.db.connection import connect_existing
 from finn_book.db.engine import Database, backup_name, copy_database, mark_used, set_journal_aside, snapshot
-from finn_book.db.models import Asset, Base
-from finn_book.domain.dates import MAX_DATE, MIN_DATE
 from finn_book.domain.errors import ConflictError, ValidationError
-from finn_book.services.trades import check_timeline
 
 MAX_BYTES = 50 * 1024 * 1024
-MAX_COUNTER = 2**52
 _HEADER = b"SQLite format 3\x00"
 
 
@@ -79,6 +69,9 @@ def backup_bytes(db: Database) -> bytes:
         target = Path(scratch) / "backup.db"
         with db.exclusive():
             copy_database(db.path, target)
+        with closing(sqlite3.connect(target)) as connection:
+            # A number from this folder means nothing wherever the download ends up.
+            connection.execute("PRAGMA user_version = 0")
         return target.read_bytes()
 
 
@@ -98,7 +91,7 @@ def restore(
     with TemporaryDirectory(dir=db.path.parent) as scratch:
         candidate = Path(scratch) / "candidate.db"
         candidate.write_bytes(content)
-        _prepare(candidate, Path(scratch) / "reference.db")
+        _prepare(candidate)
 
         backups_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         safety = backups_dir / backup_name("antes-de-restaurar")
@@ -117,7 +110,7 @@ def recover(path: Path, content: bytes, backups_dir: Path) -> Path | None:
         candidate = Path(scratch) / "candidate.db"
         candidate.write_bytes(content)
         candidate.chmod(0o600)
-        _prepare(candidate, Path(scratch) / "reference.db")
+        _prepare(candidate)
 
         aside = _set_aside(path, backups_dir) if path.exists() else None
         set_journal_aside(path)
@@ -140,83 +133,12 @@ def _epoch(path: Path) -> str:
         return str(connection.execute("SELECT epoch FROM meta WHERE id = 1").fetchone()[0])
 
 
-def _schema(connection: sqlite3.Connection) -> set[tuple[str, str, str]]:
-    rows = connection.execute("SELECT type, name, coalesce(sql, '') FROM sqlite_master").fetchall()
-    return {(kind, name, " ".join(sql.split())) for kind, name, sql in rows}
-
-
-def _prepare(candidate: Path, reference: Path) -> None:
+def _prepare(candidate: Path) -> None:
+    restorable.prepare(candidate)
     try:
         with closing(sqlite3.connect(candidate)) as connection:
-            connection.execute("PRAGMA trusted_schema = OFF")
-            if connection.execute("SELECT 1 FROM sqlite_master WHERE type NOT IN ('table', 'index')").fetchone():
-                raise ValidationError("O arquivo contém gatilhos ou views e foi recusado.")
-            if not connection.execute("SELECT 1 FROM sqlite_master").fetchone():
-                raise ValidationError("O backup está vazio.")
-            connection.execute("PRAGMA journal_mode = DELETE")
-            if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-                raise ValidationError("O backup está danificado.")
-            if connection.execute("PRAGMA foreign_key_check").fetchone():
-                raise ValidationError("O backup tem referências inválidas.")
-
-        try:
-            migrate.check_is_ours(candidate)
-        except migrate.UnreadableError as error:
-            # Not its own message: that one offers commands aimed at the temporary copy.
-            raise ValidationError("O arquivo está danificado ou não é um backup do MyBudget.") from error
-        if migrate.needs_upgrade(candidate):
-            migrate.upgrade(candidate)
-        migrate.upgrade(reference)
-
-        with closing(sqlite3.connect(candidate)) as connection, closing(sqlite3.connect(reference)) as expected:
-            if _schema(connection) != _schema(expected):
-                raise ValidationError("A estrutura do backup não é a esperada.")
             # A new epoch inside the candidate makes the copy and the invalidation of open tabs one atomic step.
-            changed = connection.execute(
-                "UPDATE meta SET epoch = ?, revision = revision + 1 WHERE id = 1", (uuid.uuid4().hex,)
-            ).rowcount
-            if changed != 1:
-                raise ValidationError("O backup está incompleto.")
+            connection.execute("UPDATE meta SET epoch = ?, revision = revision + 1 WHERE id = 1", (uuid.uuid4().hex,))
             connection.commit()
-        _check_content(candidate)
-    except (sqlite3.Error, SQLAlchemyError, CommandError, UnicodeError, ValueError, TypeError, OverflowError) as error:
+    except sqlite3.DatabaseError as error:
         raise ValidationError("O backup está danificado ou incompleto.") from error
-
-
-def _check_content(candidate: Path) -> None:
-    """integrity_check says the file is sound; this says the app can work with what is in it."""
-    with closing(sqlite3.connect(candidate)) as connection:
-        for table in Base.metadata.sorted_tables:
-            for column in table.columns:
-                rule = _rule(column)
-                if column.nullable:
-                    rule = f"({column.name} IS NULL OR ({rule}))"
-                # Names come from our own models, never from the file.
-                query = f'SELECT 1 FROM "{table.name}" WHERE NOT coalesce(({rule}), 0) LIMIT 1'  # noqa: S608
-                if connection.execute(query).fetchone():
-                    raise ValidationError(f"O backup tem valores inválidos em {table.name}.{column.name}.")
-            connection.execute(f'SELECT * FROM "{table.name}"').fetchall()  # noqa: S608 - decodes every text
-        if connection.execute(
-            "SELECT 1 FROM sqlite_sequence WHERE typeof(seq) != 'integer' OR seq NOT BETWEEN 0 AND ? LIMIT 1",
-            (MAX_COUNTER,),
-        ).fetchone():
-            raise ValidationError("O backup tem contadores inválidos.")
-
-    engine = make_engine(candidate)
-    try:
-        with Session(engine) as session:
-            for asset_id in session.scalars(select(Asset.id)).all():
-                check_timeline(session, asset_id)
-    finally:
-        engine.dispose()
-
-
-def _rule(column: Column[Any]) -> str:
-    name = column.name
-    if isinstance(column.type, Date):
-        return f"typeof({name}) = 'text' AND {name} BETWEEN '{MIN_DATE}' AND '{MAX_DATE}' AND date({name}) IS {name}"
-    if isinstance(column.type, String):
-        return f"typeof({name}) = 'text'"
-    if name in ("revision", "version", "id") or name.endswith("_id"):
-        return f"typeof({name}) = 'integer' AND {name} BETWEEN 0 AND {MAX_COUNTER}"
-    return f"typeof({name}) = 'integer'"

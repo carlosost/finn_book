@@ -4,6 +4,7 @@ import os
 import shlex
 import sqlite3
 import sys
+import threading
 from pathlib import Path
 
 from alembic import command
@@ -44,7 +45,7 @@ def cli_command(data_dir: Path, *args: str) -> str:
 def unreadable(path: Path, problem: str) -> UnreadableError:
     return UnreadableError(
         f"{path}: {problem} Nada foi alterado.\n"
-        f"Para voltar a um backup: {cli_command(path.parent, 'restore', 'ARQUIVO.db', '--yes')}\n"
+        f"Para voltar a outro backup: {cli_command(path.parent, 'restore', 'ARQUIVO.db', '--yes')}\n"
         f"Para começar do zero (o arquivo atual é guardado): {cli_command(path.parent, 'new', '--yes')}"
     )
 
@@ -99,7 +100,7 @@ def check_is_ours(path: Path, scripts: Path = MIGRATIONS) -> None:
             if not stored:
                 raise unreadable(path, "o banco não informa a versão.")
             # Before any integrity check: a newer schema can fail ours without being damaged.
-            if not stored <= _known_revisions(scripts):
+            if not stored <= known_revisions(scripts):
                 raise SchemaError(
                     "O banco foi criado por uma versão mais nova ou desconhecida do MyBudget. "
                     "Atualize o app. Nada foi alterado."
@@ -112,8 +113,12 @@ def check_is_ours(path: Path, scripts: Path = MIGRATIONS) -> None:
         raise explain(error, path) from error
 
 
-def _known_revisions(scripts: Path) -> set[str]:
+def known_revisions(scripts: Path = MIGRATIONS) -> set[str]:
     return {script.revision for script in ScriptDirectory.from_config(_config(scripts)).walk_revisions()}
+
+
+# Alembic keeps its context in module globals, so one upgrade at a time.
+_UPGRADING = threading.RLock()
 
 
 def upgrade(path: Path, scripts: Path = MIGRATIONS) -> None:
@@ -122,7 +127,11 @@ def upgrade(path: Path, scripts: Path = MIGRATIONS) -> None:
     path.touch(mode=0o600, exist_ok=True)
     engine = make_engine(path, foreign_keys=False)
     try:
-        with engine.connect().execution_options(sqlite_begin="EXCLUSIVE") as connection, connection.begin():
+        with (
+            _UPGRADING,
+            engine.connect().execution_options(sqlite_begin="EXCLUSIVE") as connection,
+            connection.begin(),
+        ):
             config = _config(scripts)
             config.attributes["connection"] = connection
             command.upgrade(config, "head")

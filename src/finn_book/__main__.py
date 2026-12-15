@@ -7,6 +7,8 @@ import os
 import signal
 import sqlite3
 import sys
+import threading
+import time
 from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -16,12 +18,17 @@ from sqlalchemy.exc import DBAPIError
 
 from finn_book import __version__
 from finn_book.config import Settings, previous_data_dir
-from finn_book.db.engine import Database, restorable_backups, was_used
+from finn_book.db.contents import peek
+from finn_book.db.engine import BackupChoice, Database, backup_options, read_contents, was_used
 from finn_book.db.lock import data_dir_lock
 from finn_book.db.migrate import MigrationError, UnreadableError, cli_command
 from finn_book.domain.errors import ConflictError, DomainError
 from finn_book.market.base import QuoteProvider
 from finn_book.services import autobackup, backup, demo
+
+# `make stop` looks for this in the log.
+NOT_SAVED = "PAROU SEM BACKUP"
+_STOP_SIGNALS = (signal.SIGTERM, signal.SIGINT, signal.SIGHUP)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -57,57 +64,124 @@ def _provider(settings: Settings, enabled: bool) -> QuoteProvider | None:
     return yahoo.YahooProvider(settings.data_dir / "cache")
 
 
+_stopping = False
+
+
 def _stop(_signal: int, _frame: FrameType | None) -> None:
-    raise SystemExit(0)
+    # Only a flag. An exception raised from a handler can land in a GC callback, where Python swallows it.
+    global _stopping
+    _stopping = True
+
+
+def stop_requested() -> bool:
+    return _stopping
+
+
+def _reset_stop() -> None:
+    global _stopping
+    _stopping = False
 
 
 def serve(settings: Settings, quotes: bool) -> None:
-    from waitress import serve as waitress_serve
+    from waitress import create_server
 
     from finn_book.web.app import create_app
     from finn_book.web.security import MAX_REQUEST_BYTES
 
     provider = _provider(settings, quotes)
-    signal.signal(signal.SIGTERM, _stop)
+    _reset_stop()
+    for number in _STOP_SIGNALS:
+        # nohup and background jobs ignore HUP or INT on purpose.
+        if number == signal.SIGTERM or signal.getsignal(number) is not signal.SIG_IGN:
+            signal.signal(number, _stop)
     with data_dir_lock(settings.data_dir):
         database = Database.open(settings.db_path)
-        app = create_app(settings, database, provider)
-        logging.getLogger(__name__).info(
-            "MyBudget em http://127.0.0.1:%s (dados em %s)", settings.public_port, settings.data_dir
+        automatic = autobackup.AutoBackup(database, settings.backups_dir)
+        app = create_app(settings, database, provider, backups=automatic)
+        server = create_server(
+            app.server,
+            host=settings.host,
+            port=settings.port,
+            threads=8,
+            ident=None,
+            max_request_body_size=MAX_REQUEST_BYTES,
         )
-        with autobackup.running(database, settings.backups_dir):
-            waitress_serve(
-                app.server,
-                host=settings.host,
-                port=settings.port,
-                threads=8,
-                ident=None,
-                max_request_body_size=MAX_REQUEST_BYTES,
+        serving = threading.Thread(target=server.run, name="http", daemon=True)
+        with automatic.running():
+            serving.start()
+            logging.getLogger(__name__).info(
+                "MyBudget em http://127.0.0.1:%s (dados em %s)", settings.public_port, settings.data_dir
             )
+            while not stop_requested() and serving.is_alive():
+                time.sleep(0.2)
+            crashed = not stop_requested()
+            # Lets writes in flight finish and takes no more, so the last backup really is the last state.
+            server.task_dispatcher.shutdown()
+    if not automatic.saved_on_stop:
+        # A closed terminal cannot be written to; the exit status still says it.
+        with contextlib.suppress(OSError):
+            print(
+                f"{NOT_SAVED}: as últimas mudanças ficaram só no banco em {settings.db_path}. "
+                "Veja o erro acima e rode o comando backup.",
+                file=sys.stderr,
+            )
+        raise SystemExit(3)
+    if crashed:
+        raise SystemExit("O servidor parou sozinho. O backup final foi feito.")
 
 
 def _check_previous_location(settings: Settings) -> None:
     """Older versions kept data in the project. It is never copied on its own: it may be out of date."""
     old = previous_data_dir() / "finn_book.db"
-    if not old.is_file():
-        # Only backups may be left there.
-        saved = restorable_backups(old)
-        if not saved:
-            return
-        old = saved[-1]
-    if settings.db_path.exists():
+    in_use = settings.db_path.exists()
+    if not in_use and was_used(settings.db_path):
+        return  # opening will refuse, and offer this folder's own backups
+    if old.is_file() and in_use:
         logging.getLogger(__name__).warning(
             "há dados de uma versão anterior em %s que este banco não usa. "
             "Se você ainda não os trouxe, podem ser registros que faltam aqui: confira antes de apagar qualquer coisa",
             old,
         )
-    elif not was_used(settings.db_path):
-        bring = cli_command(settings.data_dir, "restore", str(old), "--yes")
-        raise ConflictError(
-            f"Encontrei dados de uma versão anterior em {old}. Nada foi criado.\n"
-            f"Para trazê-los (o original fica intacto): {bring}\n"
-            f"Para começar do zero: {cli_command(settings.data_dir, 'new', '--yes')}"
-        )
+        return
+    choice = backup_options(old)
+    if in_use:
+        if choice.suggested:
+            logging.getLogger(__name__).warning(
+                "há backups de uma versão anterior em %s que este banco não usa", choice.suggested.parent
+            )
+        return
+
+    try:
+        book = read_contents(old) if old.is_file() else None
+    except ConflictError:
+        book = peek(old)  # could not be checked; restore will check it
+    # An emptied book must not be offered over a backup of it that still has the records.
+    prefer_book = old.is_file() and (choice.suggested is None or (book is not None and book.records > 0))
+    source = old if prefer_book else choice.suggested
+    if source or was_used(old):
+        raise ConflictError("\n".join(_previous_offer(settings, old, source, choice)))
+
+
+def _previous_offer(settings: Settings, old: Path, source: Path | None, choice: BackupChoice) -> list[str]:
+    def bring(file: Path) -> str:
+        return cli_command(settings.data_dir, "restore", str(file), "--yes")
+
+    lines = [f"Encontrei dados de uma versão anterior em {source or old.parent / 'backups'}. Nada foi criado."]
+    if source:
+        held = peek(source)
+        lines.append(f"Contém: {held.summary if held else 'não foi possível ler'}")
+        fuller = choice.fullest or choice.suggested
+        more = peek(fuller) if fuller and fuller != source else None
+        if fuller and more and more.records > (held.records if held else -1):
+            lines.append("ATENÇÃO: há um backup com mais registros. Confira antes de trazer.")
+            lines.append(f"Ou, para trazer o de mais registros: {bring(fuller)}")
+        lines.append(f"Para trazê-los (o original fica intacto): {bring(source)}")
+    else:
+        lines.append("Nenhum backup de lá passou na verificação: confira a pasta antes de começar do zero.")
+    lines.append(f"Para começar do zero: {cli_command(settings.data_dir, 'new', '--yes')}")
+    # The listing's mark is for that folder's own recovery, which is not what is offered here.
+    lines.extend(line.replace("  > ", "    ").replace(" (> é o sugerido)", "") for line in choice.listing)
+    return lines
 
 
 def _restore(settings: Settings, content: bytes) -> str:
@@ -139,16 +213,23 @@ def run(args: argparse.Namespace) -> None:
     elif args.command == "demo":
         with data_dir_lock(settings.data_dir):
             demo.load_demo(Database.open(settings.db_path))
+            _protect(settings)
         print(f"Demonstração carregada em {settings.db_path}")
     elif args.command == "backup":
         if not settings.db_path.is_file():
             raise SystemExit(f"Não há banco em {settings.db_path}")
         # No lock: SQLite's backup API is safe while the server runs.
-        print(backup.create_backup(Database(settings.db_path), args.to or settings.backups_dir))
+        print(_backup(settings, args.to))
     elif args.command == "restore":
         _run_restore(settings, args.file, args.yes)
     elif args.command == "new":
         _run_new(settings, args.yes)
+
+
+def _protect(settings: Settings) -> None:
+    """A change made from the terminal is backed up at once: no server is running to do it."""
+    if not autobackup.AutoBackup(Database(settings.db_path), settings.backups_dir).tick():
+        print("ATENÇÃO: o backup automático falhou. Veja o erro acima e rode o comando backup.", file=sys.stderr)
 
 
 def is_other_book(file: Path, data_dir: Path) -> bool:
@@ -157,6 +238,14 @@ def is_other_book(file: Path, data_dir: Path) -> bool:
         return False
     # samefile, not string comparison: macOS paths ignore case.
     return not (data_dir.exists() and source.samefile(data_dir))
+
+
+def _backup(settings: Settings, to: Path | None) -> Path:
+    made = backup.create_backup(Database(settings.db_path), to or settings.backups_dir)
+    if to and to.resolve() != settings.backups_dir.resolve():
+        with contextlib.closing(sqlite3.connect(made)) as connection:
+            connection.execute("PRAGMA user_version = 0")  # a number from another folder would mislead recovery
+    return made
 
 
 def _run_restore(settings: Settings, file: Path, confirmed: bool) -> None:
@@ -170,6 +259,9 @@ def _run_restore(settings: Settings, file: Path, confirmed: bool) -> None:
     source_lock = data_dir_lock(source) if other_book else contextlib.nullcontext()
     with data_dir_lock(settings.data_dir), source_lock:
         print(_restore(settings, backup.read_backup(file, settings.data_dir)))
+        if found := peek(settings.db_path):
+            print(f"Agora o banco tem: {found.summary}")
+        _protect(settings)
 
 
 def _run_new(settings: Settings, confirmed: bool) -> None:

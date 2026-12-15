@@ -13,7 +13,7 @@ from finn_book.db.engine import Database
 from finn_book.market.base import QuoteProvider
 from finn_book.web import security, ui
 from finn_book.web.components import confirm, entry_form
-from finn_book.web.context import Context
+from finn_book.web.context import BackupHealth, Context
 from finn_book.web.pages import categories, dashboard, entries, investments
 from finn_book.web.pages import settings as settings_page
 
@@ -57,6 +57,15 @@ def render_page(ctx: Context, path: str | None) -> Any:
     return PAGES[path][1].layout(ctx)
 
 
+def _token(ctx: Context) -> str:
+    try:
+        return ctx.db.token_soon() or ""
+    except Exception:
+        # The page still has to load: it carries the warning that says what to do.
+        log.exception("cannot read the database")
+        return ""
+
+
 def shell(ctx: Context) -> html.Div:
     """Rebuilt on every page load, so a reload always shows what is in the database."""
     sidebar = html.Aside(
@@ -84,10 +93,19 @@ def shell(ctx: Context) -> html.Div:
     return html.Div(
         [
             dcc.Location(id="url"),
-            dcc.Store(id="changed", data=ctx.db.state().token),
+            dcc.Store(id="changed", data=_token(ctx)),
             dcc.Store(id="theme-applied"),
             dcc.Interval(id="poll", interval=POLL_MS),
-            html.Div([sidebar, html.Main(id="page", className="main")], className="shell"),
+            html.Div(
+                [
+                    sidebar,
+                    html.Main(
+                        [html.Div(id="backup-alert", className="backup-alert", role="status"), html.Div(id="page")],
+                        className="main",
+                    ),
+                ],
+                className="shell",
+            ),
             html.Div(id="notices", className="notices", **{"aria-live": "polite"}),
             entry_form.layout(),
             confirm.layout(),
@@ -101,8 +119,13 @@ def _on_error(error: Exception) -> None:
     set_props("notices", {"children": ui.notice(message, "danger")})
 
 
-def create_app(settings: Settings, db: Database, provider: QuoteProvider | None = None) -> Dash:
-    ctx = Context(settings, db, provider)
+def create_app(
+    settings: Settings,
+    db: Database,
+    provider: QuoteProvider | None = None,
+    backups: BackupHealth | None = None,
+) -> Dash:
+    ctx = Context(settings, db, provider, backups)
     app = Dash(
         __name__,
         assets_folder=str(Path(__file__).parent / "assets"),
@@ -142,10 +165,15 @@ def create_app(settings: Settings, db: Database, provider: QuoteProvider | None 
         prevent_initial_call=True,
     )
     def poll(_tick: int, known: str | None) -> str:
-        token = db.state().token
-        if token == known:
+        token = _token(ctx)
+        if not token or token == known:
             raise PreventUpdate
         return token
+
+    @app.callback(Output("backup-alert", "children"), Input("poll", "n_intervals"), Input("changed", "data"))
+    def backup_alert(_tick: int | None, _changed: str | None) -> Any:
+        problem = ctx.backups.problem() if ctx.backups else None
+        return dbc.Alert(problem, color="danger") if problem else None
 
     app.clientside_callback(
         """function (dark) {

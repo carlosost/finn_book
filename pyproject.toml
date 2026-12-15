@@ -1,6 +1,6 @@
 [project]
 name = "finn-book"
-version = "1.0.0"
+version = "1.0.1"
 description = "MyBudget: finanças pessoais e carteira B3, 100% local"
 readme = "README.md"
 license = "MIT"

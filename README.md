@@ -90,7 +90,11 @@ importados em Preços e eventos: o dinheiro recebido por frações não vem da f
 
 - Pela tela: Configurações > Baixar backup.
 - Pelo terminal: `make backup` (pode rodar com o app aberto).
-- Automático: um por dia com o app aberto, guardando 30 dias e 12 meses. Fica no mesmo disco, então baixe cópias.
+- Automático: em até 30 segundos depois de cada mudança e ao fechar o app (Ctrl-C, `make stop`, terminal fechado).
+  Guarda as 30 cópias mais recentes, a mais completa de cada dia, 30 dias e 12 meses. Se falhar, um aviso vermelho
+  aparece no app e, se for ao fechar, no terminal.
+  Fica no mesmo disco, então baixe cópias.
+- Ao recuperar, o app mostra o que cada backup contém e não sugere um vazio se houver um com dados.
 - Se o banco sumir de uma pasta já usada ou ficar ilegível, o app não abre um vazio: mostra os comandos para
   restaurar ou começar do zero, já apontando para a pasta certa. Se a pasta inteira for apagada, não há como saber
   que existia: por isso, baixe cópias.
@@ -105,7 +109,7 @@ Detalhes em [docs/DATA.md](docs/DATA.md).
 | Comando | O que faz |
 | --- | --- |
 | `make serve` | Inicia em primeiro plano |
-| `make start` / `stop` / `status` / `logs` | Segundo plano; `stop` só encerra o processo que o `start` criou |
+| `make start` / `stop` / `status` / `logs` | Segundo plano; `stop` só encerra o processo que o `start` criou e espera o último backup |
 | `make check` | Lint, tipos, testes com cobertura e auditoria de vulnerabilidades |
 | `make e2e-install` e `make e2e` | Testes em navegador real |
 | `make docker-up` / `docker-down` | Container, com dados em volume |

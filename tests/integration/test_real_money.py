@@ -428,6 +428,6 @@ def test_a8_failed_backup_deletes_nothing(db, tmp_path, monkeypatch):
 
 def test_a8_background_thread_backs_up_at_start(db, tmp_path):
     target = tmp_path / "b"
-    with autobackup.running(db, target) as ready:
+    with autobackup.AutoBackup(db, target).running() as ready:
         assert ready.wait(15)
     assert autobackup.latest(target) == dates.today()

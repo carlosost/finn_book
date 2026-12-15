@@ -125,3 +125,6 @@ body { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
 .btn-outline-secondary { --bs-btn-color: var(--ink-secondary); }
 .nav-tabs button.nav-link { color: var(--ink-link); }
 .nav-tabs button.nav-link.active { color: var(--bs-body-color); }
+
+/* A failing backup stays in view while scrolling. */
+.backup-alert { position: sticky; top: 0; z-index: 1020; }

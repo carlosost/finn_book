@@ -39,13 +39,23 @@ start: $(PY) ## Inicia em segundo plano (pid e log em .run/)
 	@mkdir -p $(RUN_DIR)
 	@if $(RUNNING); then echo "já está rodando (pid $$(cat $(PID_FILE)))"; exit 1; fi
 	@nohup $(PY) -m finn_book serve $(PORT_ARG) > $(LOG_FILE) 2>&1 & echo $$! > $(PID_FILE)
-	@sleep 2
-	@if $(RUNNING); then echo "MyBudget em http://127.0.0.1:$(SHOWN_PORT)"; \
-	else echo "não iniciou:"; tail -5 $(LOG_FILE); rm -f $(PID_FILE); exit 1; fi
+	@sleep 1; n=0; \
+	while $(RUNNING) && ! grep -q "MyBudget em http" $(LOG_FILE) && [ $$n -lt 120 ]; do n=$$((n + 1)); sleep 1; done; \
+	if $(RUNNING) && grep -q "MyBudget em http" $(LOG_FILE); then echo "MyBudget em http://127.0.0.1:$(SHOWN_PORT)"; \
+	else echo "não iniciou:"; cat $(LOG_FILE); $(RUNNING) || rm -f $(PID_FILE); exit 1; fi
 
-stop: ## Para só o processo iniciado por `make start`
-	@if $(RUNNING); then kill "$$(cat $(PID_FILE))" && echo "parado"; else echo "nada iniciado por make start"; fi
-	@rm -f $(PID_FILE)
+stop: ## Para só o processo de `make start`, e espera o último backup
+	@if $(RUNNING); then \
+		kill "$$(cat $(PID_FILE))"; n=0; \
+		while $(RUNNING); do \
+			n=$$((n + 1)); \
+			if [ $$n -gt 60 ]; then echo "ainda salvando o último backup; rode make stop de novo em instantes"; exit 1; fi; \
+			sleep 1; \
+		done; \
+		rm -f $(PID_FILE); \
+		if grep "PAROU SEM BACKUP" $(LOG_FILE); then exit 1; fi; \
+		echo "parado"; \
+	else rm -f $(PID_FILE); echo "nada iniciado por make start"; fi
 
 status: ## Mostra se o app de `make start` está rodando
 	@if $(RUNNING); then echo "rodando (pid $$(cat $(PID_FILE)))"; else echo "parado"; fi
@@ -103,7 +113,7 @@ image-scan: ## Constrói a imagem (com cotações) e falha em CVE alto ou críti
 		docker run --rm -v "$$dir:/scan:ro" $(GRYPE) docker-archive:/scan/image.tar --only-fixed --fail-on high
 
 docker-up: ## Sobe o container, com os dados em um volume (QUOTES=1 habilita cotações)
-	$(COMPOSE) up --build --detach --wait
+	$(COMPOSE) up --build --detach --wait || { $(COMPOSE) logs --no-log-prefix --tail 30; exit 1; }
 	@echo "MyBudget em http://127.0.0.1:$(or $(PORT),8050)"
 
 docker-down: ## Remove o container (o volume de dados fica)

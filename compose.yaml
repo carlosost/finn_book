@@ -8,6 +8,8 @@ services:
         QUOTES: "${QUOTES:-}"
     image: finn-book:local
     init: true
+    # Time for the last backup.
+    stop_grace_period: 60s
     environment:
       FINN_PUBLIC_PORT: "${PORT:-8050}"
       FINN_QUOTES: "${QUOTES:-}"

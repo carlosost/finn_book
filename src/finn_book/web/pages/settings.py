@@ -6,6 +6,7 @@ from typing import Any
 import dash_bootstrap_components as dbc
 from dash import Dash, Input, Output, State, dcc, html, no_update
 
+from finn_book.db.contents import peek
 from finn_book.db.migrate import cli_command
 from finn_book.domain import dates, money
 from finn_book.domain.errors import DomainError, ValidationError
@@ -68,11 +69,18 @@ def layout(ctx: Context) -> html.Div:
 
 
 def _automatic(ctx: Context) -> str:
-    last = autobackup.latest(ctx.settings.backups_dir)
-    when = dates.format_date(last) if last else "ainda nenhum"
+    try:
+        saved = autobackup.newest(ctx.settings.backups_dir)
+        found = peek(saved) if saved else None
+        last = f"{found.saved_at:%d/%m/%Y %H:%M}, com {found.summary}" if found else "ainda nenhum"
+    except OSError:
+        log.exception("cannot read the backups folder")
+        last = "não consigo ler a pasta de backups (o botão Baixar backup funciona mesmo assim)"
     return (
-        f"Backup automático diário, com os últimos {autobackup.KEEP_DAYS} dias e {autobackup.KEEP_MONTHS} meses. "
-        f"Último: {when}. Baixe um de vez em quando para guardar fora deste computador."
+        f"Backup automático em até {autobackup.CHECK_EVERY_SECONDS} segundos depois de cada mudança e ao fechar o app. "
+        f"Guarda as {autobackup.KEEP_RECENT} cópias mais recentes, a mais completa de cada dia, "
+        f"{autobackup.KEEP_DAYS} dias e {autobackup.KEEP_MONTHS} meses. Último ao abrir esta tela: {last}. "
+        "Ficam neste disco: baixe um de vez em quando para guardar fora deste computador."
     )
 
 

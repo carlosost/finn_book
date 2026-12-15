@@ -43,9 +43,19 @@ Se o banco atual estiver ilegível, o app se recusa a abrir. `make restore FILE=
 o arquivo ilegível para `backups/finn_book-*ilegivel*.db` e restaura. Pela tela o limite é 50 MB; pelo terminal
 não há limite.
 
-Um backup automático `finn_book-auto-AAAAMMDD.db` é criado por dia com o app aberto. Só esses passam por rotação
-(30 mais recentes e o primeiro de cada um dos últimos 12 meses). Os demais não são apagados. Guarde uma cópia fora
-deste computador.
+Há duas séries automáticas, e só elas passam por rotação:
+
+| Arquivo | Quando | Quantos ficam |
+| --- | --- | --- |
+| `finn_book-recente-*.db` | Até 30 segundos depois de uma mudança, ao fechar e após `restore` e `demo` | 30 mais recentes, mais o mais completo de cada um dos últimos 30 dias e o último de cada um dos últimos 20 livros (um livro novo começa a cada `new` ou restauração), mais as cópias de antes e depois das 20 maiores quedas no número de registros |
+| `finn_book-auto-AAAAMMDD.db` | O primeiro estado de cada dia | 30 dias e o primeiro de cada um dos últimos 12 meses |
+
+A ordem entre backups vem de um número gravado em cada arquivo, não do relógio. Um arquivo trazido de fora não tem
+esse número: se a data dele for mais recente que a do sugerido, a recuperação avisa. Um backup automático só vale se
+passaria na restauração. Se o último, ao fechar, falhar, o app termina com código 3, avisa, e `make stop` mostra o erro.
+
+Uma queda sem aviso (falta de energia, `kill -9`) perde no máximo os últimos 30 segundos de backup. O banco em si
+continua íntegro. Os demais backups não são apagados. Guarde uma cópia fora deste computador.
 
 Um banco ausente em pasta já usada, vazio, sem tabelas, danificado ou de outro programa não abre. `restore` e
 `new` guardam o arquivo ilegível, junto com seu journal, antes de substituí-lo. Banco ocupado, sem permissão ou de

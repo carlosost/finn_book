@@ -148,3 +148,26 @@ prints the command that brings it over.
 | B17 TradingView prices | Synthetic demo prices; earlier history is unchanged | `test_b17_*` |
 
 The image still carries Debian CVEs that have no fix available. The scan fails only on those that can be fixed.
+
+## 1.0.1: the backup that did not hold the work
+
+An acceptance test of the released 1.0.0 lost a month: the daily backup was taken at start-up, so the printed
+recovery command restored an empty book and reported success. The existing tests asserted that a backup file
+existed, never what was in it.
+
+| Fix | Proof |
+| --- | --- |
+| V1 back up after changes and on every kind of stop | `test_v1_*` |
+| V2 failures and delays shown in the app | `test_v2_*` |
+| V3 recovery says what each backup holds | `test_v3_*` |
+| V4 the acceptance test runs in CI | `tests/e2e/test_acceptance.py` |
+
+An independent review of that fix reproduced 9 defects before release (1 critical, 4 high), covered by `test_w*` in
+`tests/integration/test_backup_review.py`: a stop signal that could leave the server unstoppable, ordering by clock,
+rotation evicting good history, a silent failed last backup, warnings leading to dead ends. The fix was redesigned:
+signals only set a flag, each backup carries a sequence number, and one definition of "restorable" is shared by
+restore, the read-back of every backup and the suggestions.
+
+A second pass found no critical and 2 high defects in the redesign (an unverified copy preferred by dedupe, commits
+missed in WAL mode), plus mediums; covered by `test_x*` in `tests/integration/test_backup_review2.py`.
+A third pass found one high regression from those fixes and two smaller issues (`test_y*`), also fixed.

@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.0.1 - 2026-12-15
+
+**Atualize antes de registrar dados reais.**
+
+### Corrigido
+- **Perda de dados:** na 1.0.0 o backup automático guardava o estado de quando o app abria. Se o banco se perdesse,
+  restaurar devolvia o dia sem o que foi digitado na sessão. Agora há backup em até 30 segundos depois de cada
+  mudança e ao fechar o app.
+- Falha de backup aparece em todas as telas. Antes ficava só no log.
+- A mensagem de recuperação mostra o que cada backup contém e não sugere um vazio se houver um com dados.
+- `make stop` espera o último backup, e `make start` mostra a mensagem de erro inteira.
+
+### Se você usou a 1.0.0
+Nenhuma migração é necessária. Ao abrir a 1.0.1, o estado atual é copiado na hora.
+
 ## 1.0.0 - 2026-12-15
 
 Primeira versão. Substitui os protótipos `finances` e `stocks`, preservados na tag `baseline`.
