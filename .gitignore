@@ -1,0 +1,24 @@
+# environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+.ruff_cache/
+.pytest_cache/
+.mypy_cache/
+.hypothesis/
+.coverage
+htmlcov/
+
+# runtime state: never commit personal financial data
+/data/
+*.db
+*.db-journal
+.run/
+.env
+
+# local tooling
+.DS_Store
+.claude/
+
+# commercially licensed fonts shipped with the legacy stocks app
+nexa-*

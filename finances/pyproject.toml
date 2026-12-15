@@ -1,0 +1,34 @@
+[project]
+name = "mybudget"
+version = "0.1.0"
+description = "Web app de análise financeira pessoal em Dash/Plotly"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "dash>=3.0.0",
+    "dash-bootstrap-components>=2.0.0",
+    "dash-bootstrap-templates>=2.1.0",
+    "pandas>=2.2",
+    "plotly>=6.0",
+    "gunicorn>=23.0",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.6",
+    "pytest>=8.0",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["error::FutureWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I"]
