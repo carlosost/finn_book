@@ -42,6 +42,7 @@ requires = ["uv_build>=0.12,<0.13"]
 build-backend = "uv_build"
 
 [tool.pytest.ini_options]
+pythonpath = ["tests"]
 testpaths = ["tests"]
 addopts = "-m 'not e2e'"
 markers = ["e2e: needs a browser and permission to bind localhost (make e2e)"]
