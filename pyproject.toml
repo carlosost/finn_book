@@ -55,7 +55,6 @@ branch = true
 [tool.ruff]
 line-length = 120
 target-version = "py313"
-extend-exclude = ["finances", "stocks"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S", "C90", "SIM", "RUF100", "DTZ", "BLE"]

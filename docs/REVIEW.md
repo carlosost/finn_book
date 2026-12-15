@@ -1,6 +1,8 @@
 # Review of the original project, and how each finding was closed
 
 The original apps are preserved at the git tag `baseline` (without the commercial fonts, environments and logs).
+Their folders (`finances/`, `stocks/`) were removed after the cutover. To look at them again without touching the
+working tree: `git worktree add ../finn_book-baseline baseline`.
 
 Evidence: **R** reproduced on a scratch copy, **V** verified against data or tools, **C** found by reading.
 
