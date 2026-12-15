@@ -111,4 +111,15 @@ login, e outros containers na mesma rede Docker conseguem acessar o app.
 - [Dash, Plotly](https://plotly.com/), [Dash AG Grid](https://github.com/plotly/dash-ag-grid) e
   [Bootstrap 5.3.8](https://getbootstrap.com/) (MIT, licença incluída junto do CSS).
 
-O projeto ainda não tem licença própria definida.
+## Licença
+
+O código deste app é distribuído sob a [licença MIT](LICENSE). Ela **não** cobre material de terceiros:
+
+- O conteúdo do projeto original, visível no histórico e na tag `baseline` (código, imagens e planilhas dos
+  tutoriais, a biblioteca tvdatafeed e o histórico de preços).
+- `src/finn_book/demo/prices.csv`, cotações reais obtidas do TradingView, sujeitas aos
+  [termos do TradingView](https://www.tradingview.com/policies/).
+- `src/finn_book/demo/ibov_weights.csv`, composição do índice, que pertence à B3.
+- `src/finn_book/web/assets/00-bootstrap.min.css`, sob a licença MIT do Bootstrap, incluída na mesma pasta.
+
+Os lançamentos e as operações da demonstração são fictícios e não descrevem uma pessoa real.

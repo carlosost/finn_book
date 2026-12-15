@@ -3,6 +3,8 @@ name = "finn-book"
 version = "1.0.0"
 description = "MyBudget: finanças pessoais e carteira B3, 100% local"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.13"
 dependencies = [
     "alembic>=1.20.1",
