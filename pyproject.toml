@@ -1,0 +1,84 @@
+[project]
+name = "finn-book"
+version = "1.0.0"
+description = "MyBudget: finanças pessoais e carteira B3, 100% local"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "dash>=4.5.2,<5",
+    "dash-ag-grid>=35.3,<36",
+    "dash-bootstrap-components>=2.0.4,<3",
+    "plotly>=7.2,<8",
+    "sqlalchemy>=2.1.10,<2.2",
+    "tzdata>=2026.3",
+    "waitress>=3.0.2",
+    # security floors for transitive dependencies
+    "certifi>=2026.10.18",
+    "setuptools>=84.1",
+    "urllib3>=2.8",
+    "werkzeug>=3.1.9",
+]
+
+[project.optional-dependencies]
+quotes = ["yfinance>=1.8,<2"]
+
+[project.scripts]
+finn-book = "finn_book.__main__:main"
+
+[dependency-groups]
+dev = [
+    "hypothesis>=6.100",
+    "mypy>=1.15",
+    "pip-audit>=2.9",
+    "playwright>=1.66",
+    "pytest>=9",
+    "pytest-cov>=6",
+    "ruff>=0.17",
+]
+
+[build-system]
+requires = ["uv_build>=0.12,<0.13"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not e2e'"
+markers = ["e2e: needs a browser and permission to bind localhost (make e2e)"]
+filterwarnings = ["error"]
+
+[tool.coverage.run]
+source = ["finn_book"]
+branch = true
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+extend-exclude = ["finances", "stocks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "C90", "SIM", "RUF100", "DTZ", "BLE"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 12
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S603", "S607"]
+
+[tool.mypy]
+python_version = "3.13"
+files = ["src"]
+strict = true
+warn_unused_ignores = false
+
+[[tool.mypy.overrides]]
+module = ["dash", "dash.*", "dash_bootstrap_components", "dash_ag_grid", "plotly", "plotly.*", "yfinance", "waitress", "flask_cors"]
+ignore_missing_imports = true
+follow_imports = "skip"
+
+[[tool.mypy.overrides]]
+# Dash components and decorators are untyped.
+module = ["finn_book.web.*"]
+disallow_untyped_calls = false
+disallow_untyped_decorators = false
+warn_return_any = false
