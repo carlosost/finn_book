@@ -56,7 +56,12 @@ def register(app: Dash, ctx: Context) -> None:
             str(t["epoch"]),
             int(t["asset_id"]),
             dates.parse_date(t["date"]),
-            (int(t["numerator"]), int(t["denominator"]), int(t["cash"])),
+            (
+                int(t["numerator"]),
+                int(t["denominator"]),
+                int(t["cash"]),
+                dates.parse_date(t["paid_on"]) if t["paid_on"] else None,
+            ),
         ),
     }
 

@@ -1,3 +1,4 @@
+import re
 import shutil
 import sqlite3
 import threading
@@ -54,6 +55,7 @@ def test_models_match_migrations(db):
 def test_model_checks_match_migration(db, tmp_path):
     # compare_metadata does not look at CHECK constraints.
     other = tmp_path / "models.db"
+    other.touch()
     eng = connection.make_engine(other)
     Base.metadata.create_all(eng)
     eng.dispose()
@@ -61,7 +63,13 @@ def test_model_checks_match_migration(db, tmp_path):
     def checks(path):
         found = set()
         for (sql,) in raw(path, "SELECT sql FROM sqlite_master WHERE type = 'table' AND sql IS NOT NULL"):
-            found |= {" ".join(line.split()).rstrip(",") for line in sql.splitlines() if " CHECK " in line}
+            for match in re.finditer(r"CONSTRAINT (\w+) CHECK \(", sql):
+                depth, end = 1, match.end()
+                while depth:
+                    depth += {"(": 1, ")": -1}.get(sql[end], 0)
+                    end += 1
+                found.add((match[1], " ".join(sql[match.end() : end - 1].split())))
+        assert len(found) >= 20
         return found
 
     assert checks(other) == checks(db.path)
@@ -132,8 +140,8 @@ REBUILD = """
 from alembic import op
 import sqlalchemy as sa
 
-revision = "0002"
-down_revision = "0001"
+revision = "0003"
+down_revision = "0002"
 
 
 def upgrade():
@@ -146,7 +154,7 @@ def upgrade():
 def scripts_with(tmp_path, extra=""):
     target = tmp_path / "migrations"
     shutil.copytree(migrate.MIGRATIONS, target, ignore=shutil.ignore_patterns("__pycache__"))
-    (target / "versions" / "v0002_test.py").write_text(REBUILD.format(extra=extra))
+    (target / "versions" / "v0003_test.py").write_text(REBUILD.format(extra=extra))
     return target
 
 

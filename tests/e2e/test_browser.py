@@ -96,6 +96,9 @@ def settle(page):
 
 
 def visit(page, url, path="/"):
+    if page.url != "about:blank":
+        settle(page)  # leaving with a callback in flight is a console error in WebKit and Firefox
+        page.wait_for_timeout(400)
     page.goto(url + path)
     expect(page.locator(".page-title")).to_be_visible()
     settle(page)
@@ -150,10 +153,14 @@ def test_entry_crud_survives_reload(start, context):
     add_entry(page, "200", "mercado")
     expect(row(page, "entries-grid", "salario")).to_contain_text("1.500,50")
 
+    settle(page)
+    page.wait_for_timeout(600)
     page.reload()
     settle(page)
     expect(row(page, "entries-grid", "salario")).to_have_count(1)
     add_entry(page, "30", "cafe")  # C3: save, reload, save
+    settle(page)
+    page.wait_for_timeout(600)
     page.reload()
     settle(page)
     for text in ("salario", "mercado", "cafe"):
@@ -202,6 +209,8 @@ def test_double_click_saves_once(start, context):
     page.locator("#entry-description").fill("duplo")
     page.locator("#entry-save").dblclick()
     expect(page.locator("#entry-modal")).to_have_count(0)
+    settle(page)
+    page.wait_for_timeout(600)
     page.reload()
     settle(page)
     expect(row(page, "entries-grid", "duplo")).to_have_count(1)
@@ -219,11 +228,15 @@ def test_c4_two_tabs(start, context):
         page.locator("#entry-description").fill(text)
         page.locator("#entry-save").click()
         expect(page.locator("#entry-modal")).to_have_count(0)
+    settle(first)
+    first.wait_for_timeout(600)
     first.reload()
     settle(first)
     expect(row(first, "entries-grid", "aba um")).to_have_count(1)
     expect(row(first, "entries-grid", "aba dois")).to_have_count(1)
 
+    settle(second)
+    second.wait_for_timeout(600)
     second.reload()
     settle(second)
     for page in (first, second):
@@ -248,6 +261,8 @@ def test_categories(start, context):
     page.locator("#category-name").fill("Educação")
     page.locator("#category-add").click()
     expect(row(page, "category-grid", "Educação")).to_have_count(1)
+    settle(page)
+    page.wait_for_timeout(600)
     page.reload()
     settle(page)
     select_row(page, "category-grid", "Educação")
@@ -368,6 +383,10 @@ def test_theme_persists(start, context):
     visit(page, start())
     page.locator("#dark").check()
     expect(page.locator("html")).to_have_attribute("data-bs-theme", "dark")
+    settle(page)
+    page.wait_for_timeout(1200)
+    settle(page)
+    page.wait_for_timeout(600)
     page.reload()
     expect(page.locator("html")).to_have_attribute("data-bs-theme", "dark")
 
@@ -389,7 +408,7 @@ def test_layout_and_screenshots(start, context, tmp_path, width, theme):
     for path in PAGES:
         visit(page, url, path)
         if path == "/":
-            for amount in ("41.470,00", "19.470,00", "13.180,00"):
+            for amount in ("32.203,00", "10.203,00", "13.180,00", "45.383,00"):
                 expect(page.locator("#dash-position")).to_contain_text(amount)
             expect(page.locator(".main-svg").first).to_be_visible()
         page.wait_for_timeout(700)
@@ -424,3 +443,129 @@ def test_r01_restore_in_another_tab_blocks_a_stale_form_even_after_the_poll(star
     stale.locator("#category-add").click()
     expect(stale.locator("#category-error")).to_contain_text("restaurados")
     expect(row(stale, "category-grid", "Nao deve gravar")).to_have_count(0)
+
+
+def test_a1_a2_opening_balance_and_buying_keep_net_worth(start, context):
+    url = start()
+    page = context.new_page()
+    visit(page, url, "/configuracoes")
+    page.locator("#opening-amount").fill("10.000")
+    page.locator("#opening-date").fill("2026-03-01")
+    page.locator("#opening-save").click()
+    expect(page.locator("#notices")).to_contain_text("Saldo inicial salvo")
+    expect(page.locator("#opening-clear")).to_be_enabled()
+
+    visit(page, url, "/investimentos")
+    page.get_by_role("tab", name="Operações").click()
+    page.locator("#trade-new").click()
+    expect(page.locator("#trade-date")).not_to_have_value("")
+    expect(page.locator("#trade-cash")).to_be_checked()
+    for name, value in (("ticker", "PETR4"), ("quantity", "1000"), ("price", "10")):
+        page.locator(f"#trade-{name}").fill(value)
+    page.locator("#trade-date").fill("2026-03-02")
+    page.locator("#trade-save").click()
+    expect(row(page, "trade-grid", "PETR4")).to_contain_text("Sim")
+
+    visit(page, url, "/")
+    tiles = page.locator("#dash-position .tile")
+    expect(tiles.filter(has_text="Saldo em caixa")).to_contain_text("R$ 0,00")
+    expect(tiles.filter(has_text="Caixa + carteira")).to_contain_text("R$ 10.000,00")
+    expect(page.locator("#dash-selected")).not_to_contain_text("10.000")  # neither income nor expense
+
+
+def test_a3_future_date_defaults_to_pending(start, context):
+    page = context.new_page()
+    visit(page, start(), "/lancamentos")
+    open_entry(page)
+    expect(page.locator("#entry-settled")).to_be_checked()
+    today = page.locator("#entry-date").input_value()
+    page.locator("#entry-date").fill(f"{int(today[:4]) + 1}-01-15")
+    expect(page.locator("#entry-settled")).not_to_be_checked()
+    page.locator("#entry-date").fill(today)
+    expect(page.locator("#entry-settled")).to_be_checked()
+    page.locator("#entry-date").fill(f"{int(today[:4]) + 1}-01-15")
+    expect(page.locator("#entry-settled")).not_to_be_checked()
+    settle(page)
+    page.locator("#entry-amount").fill("200")
+    page.locator("#entry-save").click()
+    expect(row(page, "entries-grid", "200,00")).to_contain_text("Pendente")
+
+
+def test_a5_event_cash_can_be_edited_after_selling(start, context):
+    url = start()
+    page = context.new_page()
+    visit(page, url, "/investimentos")
+
+    def add_trade(side, quantity, day):
+        page.get_by_role("tab", name="Operações").click()
+        page.locator("#trade-new").click()
+        expect(page.locator("#trade-date")).not_to_have_value("")
+        page.get_by_label(side, exact=True).check()
+        for name, value in (("ticker", "PETR4"), ("quantity", quantity), ("price", "10"), ("date", day)):
+            page.locator(f"#trade-{name}").fill(value)
+        page.locator("#trade-save").click()
+        expect(page.locator("#trade-modal")).to_have_count(0)
+        settle(page)
+
+    add_trade("Compra", "105", "2026-03-02")
+    page.get_by_role("tab", name="Preços e eventos").click()
+    page.locator("#split-asset").select_option(label="PETR4")
+    for name, value in (("date", "2026-03-05"), ("old", "20"), ("new", "21")):
+        page.locator(f"#split-{name}").fill(value)
+    page.locator("#split-save").click()
+    expect(row(page, "split-grid", "PETR4")).to_have_count(1)
+    add_trade("Venda", "110", "2026-03-06")
+
+    page.get_by_role("tab", name="Preços e eventos").click()
+    settle(page)
+    select_row(page, "split-grid", "PETR4")
+    page.locator("#split-edit").click()
+    expect(page.locator("#split-old")).to_have_value("20")
+    expect(page.locator("#split-save")).to_have_text("Salvar alterações")
+    page.locator("#split-cash").fill("2,50")
+    page.locator("#split-paid").fill("2026-03-09")
+    page.locator("#split-save").click()
+    expect(row(page, "split-grid", "PETR4")).to_contain_text("2,50")
+    expect(page.locator("#split-save")).to_have_text("Salvar evento")
+
+
+def test_m05_date_edits_never_flip_the_users_choice(start, context):
+    page = context.new_page()
+    visit(page, start(), "/lancamentos")
+    open_entry(page)
+    today = page.locator("#entry-date").input_value()
+    future = f"{int(today[:4]) + 1}-01-15"
+
+    page.locator("#entry-settled").uncheck()
+    page.locator("#entry-date").fill(future)
+    page.locator("#entry-date").fill(today)
+    page.wait_for_timeout(500)
+    expect(page.locator("#entry-settled")).not_to_be_checked()
+    page.locator("#entry-cancel").click()
+    expect(page.locator("#entry-modal")).to_have_count(0)
+
+    add_entry(page, "5000", "paga")
+    settle(page)
+    select_row(page, "entries-grid", "paga")
+    page.locator("#entries-edit").click()
+    expect(page.locator("#entry-amount")).to_have_value("5000,00")
+    page.locator("#entry-date").fill(future)
+    expect(page.locator("#entry-settled")).not_to_be_checked()
+    page.locator("#entry-date").fill(today)
+    expect(page.locator("#entry-settled")).to_be_checked()
+
+
+def test_n8_manual_choice_replaces_the_automatic_one(start, context):
+    page = context.new_page()
+    visit(page, start(), "/lancamentos")
+    open_entry(page)
+    today = page.locator("#entry-date").input_value()
+    page.locator("#entry-date").fill(f"{int(today[:4]) + 1}-01-15")
+    expect(page.locator("#entry-settled")).not_to_be_checked()
+    page.locator("#entry-settled").check()
+    page.wait_for_timeout(300)
+    page.locator("#entry-settled").uncheck()
+    page.wait_for_timeout(300)
+    page.locator("#entry-date").fill(today)
+    page.wait_for_timeout(300)
+    expect(page.locator("#entry-settled")).not_to_be_checked()

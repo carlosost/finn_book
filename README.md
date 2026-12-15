@@ -12,7 +12,8 @@ make sync     # instala
 make serve    # abre em http://127.0.0.1:8050
 ```
 
-O app começa vazio, com categorias padrão. Para experimentar com dados de exemplo, pare o servidor e rode
+O app começa vazio, com categorias padrão. Antes de lançar, informe em **Configurações > Saldo inicial** quanto
+havia em caixa. Para experimentar com dados de exemplo, pare o servidor e rode
 `make demo` (só funciona em banco vazio). Para testar sem misturar com seus dados:
 
 ```bash
@@ -24,20 +25,36 @@ O app começa vazio, com categorias padrão. Para experimentar com dados de exem
 
 | Tela | Funções |
 | --- | --- |
-| Painel | Saldo realizado, a receber, a pagar, projetado, carteira; gráficos com filtros |
+| Painel | Saldo em caixa, a receber, a pagar, projetado, carteira; gráficos com filtros |
 | Lançamentos | Receitas e despesas: criar, editar, excluir, marcar pago ou pendente |
 | Categorias | Criar, renomear, excluir (bloqueado enquanto estiver em uso) |
 | Investimentos | Posições, preço médio, resultado, retorno × IBOV, setores, operações, preços, desdobramentos |
-| Configurações | Backup, restauração, local dos dados |
+| Configurações | Saldo inicial, backup, restauração, local dos dados |
 
 ### Como digitar valores
 
 Vírgula é decimal e ponto é só milhar: `1.500` são mil e quinhentos reais, `1500,50` e `1.500,50` são válidos,
 e `1000.50` é recusado em vez de adivinhado.
 
+### Como o caixa é calculado
+
+```
+caixa = saldo inicial
+      + receitas recebidas - despesas pagas
+      + vendas - compras (operações com "Movimenta o caixa" ligado)
+      + dinheiro recebido por frações
+```
+
+- Só conta o que tem data entre o dia do saldo inicial e hoje. O que veio antes já está no saldo inicial.
+- Desligue "Movimenta o caixa" para posições que você já tinha ao começar.
+- Comprar ação não é despesa: o dinheiro muda de lugar e o patrimônio fica igual (com preços de mais de
+  duas casas, cada operação pode arredondar até meio centavo).
+- Dinheiro por frações conta no dia em que foi recebido.
+- Lance taxas de corretagem como despesa e proventos como receita, para o caixa bater com o extrato.
+- Data futura é sempre pendente.
+
 ### O que o app não faz
 
-- Operações de investimento **não** movimentam o saldo de caixa.
 - Resultado e preço médio **não servem para imposto de renda**: não há taxas, proventos nem custo de bonificação.
 - O retorno da carteira é só de preço. O IBOV inclui proventos.
 - A composição do IBOV em Setores é um retrato de cerca de 2023 e não se atualiza.
@@ -64,6 +81,10 @@ importados em Preços e eventos: o dinheiro recebido por frações não vem da f
 
 - Pela tela: Configurações > Baixar backup.
 - Pelo terminal: `make backup` (pode rodar com o app aberto).
+- Automático: um por dia com o app aberto, guardando 30 dias e 12 meses. Fica no mesmo disco, então baixe cópias.
+- Se o banco sumir de uma pasta já usada ou ficar ilegível, o app não abre um vazio: mostra os comandos para
+  restaurar ou começar do zero, já apontando para a pasta certa. Se a pasta inteira for apagada, não há como saber
+  que existia: por isso, baixe cópias.
 - Restaurar: pela tela ou com `make restore FILE=arquivo.db` (app parado). Um backup de segurança é criado antes.
 
 Detalhes em [docs/DATA.md](docs/DATA.md).
@@ -94,7 +115,7 @@ login, e outros containers na mesma rede Docker conseguem acessar o app.
 
 | Variável | Padrão | Uso |
 | --- | --- | --- |
-| `FINN_DATA_DIR` | `data/` do projeto | Pasta do banco e dos backups |
+| `FINN_DATA_DIR` | veja [docs/DATA.md](docs/DATA.md) | Pasta do banco e dos backups; use outra ao desenvolver |
 | `FINN_PORT` | `8050` | Porta |
 | `FINN_PUBLIC_PORT` | igual a `FINN_PORT` | Porta vista pelo navegador, se houver mapeamento |
 | `FINN_HOST` | `127.0.0.1` | Endereço de escuta; mude só em container |

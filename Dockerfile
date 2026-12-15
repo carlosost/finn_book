@@ -23,7 +23,8 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1 \
     FINN_DATA_DIR=/data \
     FINN_HOST=0.0.0.0 \
-    FINN_PORT=8050
+    FINN_PORT=8050 \
+    FINN_COMMAND="docker compose run --rm app finn-book"
 USER app
 VOLUME /data
 EXPOSE 8050

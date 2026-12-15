@@ -1,16 +1,22 @@
 """Engine setup: pysqlite's own transaction handling is switched off in favour of explicit BEGIN."""
 
+import sqlite3
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import URL, Connection, Engine, NullPool, create_engine, event
+from sqlalchemy import Connection, Engine, NullPool, create_engine, event
+
+
+def connect_existing(path: Path, timeout: float = 10) -> sqlite3.Connection:
+    """Plain sqlite3.connect would silently create an empty file where the database went missing."""
+    return sqlite3.connect(f"{path.resolve().as_uri()}?mode=rw", uri=True, timeout=timeout, check_same_thread=False)
 
 
 def make_engine(path: Path, *, foreign_keys: bool = True) -> Engine:
     engine = create_engine(
-        URL.create("sqlite+pysqlite", database=str(path)),
+        "sqlite+pysqlite://",
+        creator=lambda: connect_existing(path),
         poolclass=NullPool,
-        connect_args={"timeout": 10, "check_same_thread": False},
     )
 
     @event.listens_for(engine, "connect")

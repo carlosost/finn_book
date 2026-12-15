@@ -2,9 +2,10 @@ from typing import Any
 
 from dash import Dash, Input, Output, html
 
+from finn_book.domain.dates import format_date
 from finn_book.domain.errors import DomainError
 from finn_book.domain.money import format_brl
-from finn_book.services import portfolio, reports
+from finn_book.services import cash, portfolio, reports
 from finn_book.web import charts
 from finn_book.web.components import filters
 from finn_book.web.context import Context
@@ -36,15 +37,19 @@ def register(app: Dash, ctx: Context) -> None:
 
     @app.callback(Output("dash-position", "children"), Input("changed", "data"))
     def position(_changed: str) -> list[Any]:
-        total = reports.overall_totals(ctx.db)
+        money = cash.cash_position(ctx.db)
         invested = portfolio.market_value(ctx.db)
+        if money.opening:
+            source = f"Desde o saldo inicial de {format_date(money.opening[0])}"
+        else:
+            source = "Sem saldo inicial: informe em Configurações"
         return [
-            tile("Saldo realizado", format_brl(total.balance), "Só o que foi pago ou recebido", _tone(total.balance)),
-            tile("A receber", format_brl(total.income_pending), "Receitas pendentes"),
-            tile("A pagar", format_brl(total.expense_pending), "Despesas pendentes"),
-            tile("Saldo projetado", format_brl(total.projected), "Incluindo pendentes", _tone(total.projected)),
+            tile("Saldo em caixa", format_brl(money.balance), source, _tone(money.balance)),
+            tile("A receber", format_brl(money.income_pending), "Receitas pendentes"),
+            tile("A pagar", format_brl(money.expense_pending), "Despesas pendentes"),
+            tile("Saldo projetado", format_brl(money.projected), "Caixa com os pendentes", _tone(money.projected)),
             tile("Carteira", format_brl(invested), "Último preço conhecido"),
-            tile("Caixa + carteira", format_brl(total.balance + invested), "Operações não movimentam o caixa"),
+            tile("Caixa + carteira", format_brl(money.balance + round(invested)), "Seu patrimônio neste app"),
         ]
 
     @app.callback(

@@ -42,6 +42,7 @@ class SplitView:
     numerator: int
     denominator: int
     cash_in_lieu_cents: int
+    cash_paid_on: date | None
     source: str
 
 
@@ -50,6 +51,22 @@ class RefreshResult:
     ticker: str
     saved: int = 0
     error: str = ""
+
+
+SeenSplit = tuple[int, int, int, date | None]
+
+
+def _seen(row: SplitRow) -> SeenSplit:
+    return row.numerator, row.denominator, row.cash_in_lieu_cents, row.cash_paid_on
+
+
+def _check_payment(ex_date: date, cents: int, paid: date | None) -> None:
+    if not cents:
+        return
+    if paid is None:
+        raise ValidationError("Informe o dia em que o dinheiro das frações foi recebido.")
+    if not ex_date <= paid <= dates.today():
+        raise ValidationError("O recebimento das frações deve ficar entre a data ex e hoje.")
 
 
 def list_prices(db: Database, asset_id: int | None, limit: int = 2000) -> list[PriceView]:
@@ -74,6 +91,7 @@ def list_splits(db: Database) -> list[SplitView]:
                 row.numerator,
                 row.denominator,
                 row.cash_in_lieu_cents,
+                row.cash_paid_on,
                 row.source,
             )
             for row, asset in session.execute(query)
@@ -126,8 +144,10 @@ def add_split(
     numerator: int,
     denominator: int,
     cash_in_lieu_cents: int = 0,
+    cash_paid_on: date | None = None,
 ) -> None:
     _check_past(ex_date)
+    _check_payment(ex_date, cash_in_lieu_cents, cash_paid_on)
     if not (0 < numerator <= 100_000 and 0 < denominator <= 100_000) or numerator == denominator:
         raise ValidationError("Proporção inválida: as quantidades antiga e nova devem ser diferentes.")
     if not 0 <= cash_in_lieu_cents <= MAX_CENTS:
@@ -153,16 +173,17 @@ def add_split(
                 numerator=numerator,
                 denominator=denominator,
                 cash_in_lieu_cents=cash_in_lieu_cents,
+                cash_paid_on=cash_paid_on if cash_in_lieu_cents else None,
                 source="manual",
             )
         )
         check_timeline(session, asset.id)
 
 
-def delete_split(db: Database, epoch: str, asset_id: int, ex_date: date, seen: tuple[int, int, int]) -> None:
+def delete_split(db: Database, epoch: str, asset_id: int, ex_date: date, seen: SeenSplit) -> None:
     with db.write(epoch) as session:
         if row := session.get(SplitRow, (asset_id, ex_date)):
-            if (row.numerator, row.denominator, row.cash_in_lieu_cents) != seen:
+            if _seen(row) != seen:
                 raise ConflictError("Este evento mudou em outra tela. Atualize antes de excluir.")
             session.delete(row)
             check_timeline(session, asset_id)
@@ -182,9 +203,67 @@ def _same_event(known: list[Split], event: Split) -> Split | None:
 
 
 def _leaves_fraction(session: Session, asset_id: int, known: list[Split], event: Split) -> bool:
-    rows = session.scalars(select(TradeRow).where(TradeRow.asset_id == asset_id))
-    held = replay([to_trade(row) for row in rows], known).at(event.ex_date - timedelta(days=1)).quantity
+    # Only what came before: later sales may depend on this very event.
+    rows = session.scalars(select(TradeRow).where(TradeRow.asset_id == asset_id, TradeRow.date < event.ex_date))
+    earlier = [split for split in known if split.ex_date < event.ex_date]
+    held = replay([to_trade(row) for row in rows], earlier).final.quantity
     return (held * event.ratio).denominator != 1
+
+
+def update_split(
+    db: Database,
+    epoch: str,
+    asset_id: int,
+    ex_date: date,
+    seen: SeenSplit,
+    new_date: date,
+    numerator: int,
+    denominator: int,
+    cash_in_lieu_cents: int,
+    cash_paid_on: date | None = None,
+) -> None:
+    """In place, because deleting an event first is refused once its new shares have been sold."""
+    _check_past(new_date)
+    if not (0 < numerator <= 100_000 and 0 < denominator <= 100_000) or numerator == denominator:
+        raise ValidationError("Proporção inválida: as quantidades antiga e nova devem ser diferentes.")
+    if not 0 <= cash_in_lieu_cents <= MAX_CENTS:
+        raise ValidationError("Valor de frações inválido.")
+    with db.write(epoch) as session:
+        row = session.get(SplitRow, (asset_id, ex_date))
+        if row is None or _seen(row) != seen:
+            raise ConflictError("Este evento mudou em outra tela. Atualize antes de editar.")
+        others = [
+            to_split(other)
+            for other in session.scalars(select(SplitRow).where(SplitRow.asset_id == asset_id))
+            if other.ex_date != ex_date
+        ]
+        new = Split(new_date, numerator, denominator, cash_in_lieu_cents)
+        moved = new_date != ex_date
+        changed = moved or new.ratio != Fraction(row.numerator, row.denominator)
+        if changed and (any(o.ex_date == new_date for o in others) or _same_event(others, new)):
+            raise ValidationError("Já existe um evento equivalente nessa data ou perto dela.")
+        if cash_in_lieu_cents and not _leaves_fraction(session, asset_id, others, new):
+            raise ValidationError("Este evento não deixa frações na sua posição, então não há dinheiro a receber.")
+        # Cash already recorded may be left or put off the balance (it may have been booked as income).
+        off_cash = cash_paid_on is None and row.cash_in_lieu_cents > 0
+        if not off_cash:
+            _check_payment(new_date, cash_in_lieu_cents, cash_paid_on)
+        same_event = not moved and (numerator, denominator) == (row.numerator, row.denominator)
+        source = row.source if same_event else "manual"
+        session.delete(row)
+        session.flush()
+        session.add(
+            SplitRow(
+                asset_id=asset_id,
+                ex_date=new_date,
+                numerator=numerator,
+                denominator=denominator,
+                cash_in_lieu_cents=cash_in_lieu_cents,
+                cash_paid_on=cash_paid_on if cash_in_lieu_cents else None,
+                source=source,
+            )
+        )
+        check_timeline(session, asset_id)
 
 
 def refresh_quotes(db: Database, provider: QuoteProvider) -> list[RefreshResult]:
@@ -281,10 +360,10 @@ def _check_agreement(known: list[Split], reported: list[Split]) -> None:
             if mine.ratio != event.ratio:
                 raise QuoteError(
                     f"O evento de {when} está com proporção diferente da fonte "
-                    f"({event.denominator} : {event.numerator}). Exclua-o e atualize de novo."
+                    f"({event.denominator} : {event.numerator}). Edite-o e atualize de novo."
                 )
         elif twin := _same_event(known, event):
             raise QuoteError(
                 f"O evento registrado em {dates.format_date(twin.ex_date)} consta na fonte em {when}. "
-                "Exclua-o e atualize de novo."
+                "Edite a data do evento e atualize de novo."
             )

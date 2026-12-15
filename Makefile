@@ -13,7 +13,7 @@ COMPOSE    = PORT=$(or $(PORT),8050) docker compose
 RUNNING    = [ -f $(PID_FILE) ] && ps -p "$$(cat $(PID_FILE))" -o command= 2>/dev/null | grep -q -- '-m finn_book'
 
 .DEFAULT_GOAL := help
-.PHONY: help sync serve serve-quotes start stop status logs demo backup restore \
+.PHONY: help sync serve serve-quotes start stop status logs demo backup restore new \
         lint fmt typecheck test e2e e2e-install audit check docker-up docker-down docker-logs docker-backup clean
 
 help: ## Lista os alvos disponíveis
@@ -53,12 +53,15 @@ logs: ## Acompanha o log do segundo plano
 demo: $(PY) ## Carrega a demonstração (só em banco vazio)
 	$(PY) -m finn_book demo
 
-backup: $(PY) ## Cria um backup em data/backups/
+backup: $(PY) ## Cria um backup na pasta de dados
 	$(PY) -m finn_book backup
 
 restore: $(PY) ## Restaura: make restore FILE=caminho.db
 	@test -n "$(FILE)" || { echo "use: make restore FILE=caminho.db"; exit 1; }
 	$(PY) -m finn_book restore "$(FILE)" --yes
+
+new: $(PY) ## Começa do zero, só quando o banco sumiu
+	$(PY) -m finn_book new --yes
 
 lint: $(PY) ## Ruff (lint e formato)
 	$(PY) -m ruff check .
@@ -100,6 +103,6 @@ docker-logs: ## Acompanha o log do container
 docker-backup: ## Cria um backup dentro do volume
 	$(COMPOSE) exec app finn-book backup
 
-clean: ## Remove caches (nunca toca em data/)
+clean: ## Remove caches (os dados ficam fora do repositório)
 	rm -rf .ruff_cache .pytest_cache .mypy_cache .hypothesis .coverage
 	find src tests -type d -name __pycache__ -prune -exec rm -rf {} +

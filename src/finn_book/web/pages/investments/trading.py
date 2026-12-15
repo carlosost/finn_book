@@ -9,7 +9,7 @@ from dash.exceptions import PreventUpdate
 from finn_book.domain import dates, money
 from finn_book.domain.errors import DomainError
 from finn_book.domain.positions import Side
-from finn_book.services import trades
+from finn_book.services import cash, trades
 from finn_book.services.common import Ref
 from finn_book.web import ui
 from finn_book.web.components import confirm
@@ -23,6 +23,7 @@ COLUMNS: list[dict[str, Any]] = [
     {"field": "quantity", "headerName": "Quantidade", "minWidth": 130, **ui.QUANTITY},
     {"field": "price_e6", "headerName": "Preço", "minWidth": 120, **ui.PRICE},
     {"field": "value", "headerName": "Total", "minWidth": 130, **ui.MONEY},
+    {"field": "cash_label", "headerName": "Caixa", "minWidth": 110},
 ]
 
 
@@ -45,6 +46,16 @@ def layout(ctx: Context) -> html.Div:
                 "Preço unitário (R$)",
                 dbc.Input(id="trade-price", placeholder="28,39", inputmode="decimal"),
                 "trade-price",
+            ),
+            html.Div(
+                [
+                    dbc.Switch(id="trade-cash", label="Movimenta o caixa", value=True),
+                    html.Div(
+                        "Compra sai do caixa, venda entra. Desligue para posições que você já tinha.",
+                        className="tile-note",
+                    ),
+                ],
+                className="full",
             ),
         ],
         className="form-grid",
@@ -83,6 +94,12 @@ def layout(ctx: Context) -> html.Div:
     )
 
 
+def _cash_label(item: trades.TradeView, opening: cash.Opening | None) -> str:
+    if not item.from_cash:
+        return "Não"
+    return "Antes do saldo" if opening and item.date < opening[0] else "Sim"
+
+
 def register(app: Dash, ctx: Context) -> None:
     @app.callback(
         Output("trade-grid", "rowData"),
@@ -91,6 +108,7 @@ def register(app: Dash, ctx: Context) -> None:
         Input("trade-new", "id"),
     )
     def table(_changed: str, _mounted: str) -> tuple[Any, Any]:
+        opening = cash.get_opening(ctx.db)
         rows = [
             {
                 "key": str(item.ref.id),
@@ -105,6 +123,8 @@ def register(app: Dash, ctx: Context) -> None:
                 "quantity": item.quantity,
                 "price_e6": item.price_e6,
                 "value": round(item.value),
+                "from_cash": item.from_cash,
+                "cash_label": _cash_label(item, opening),
             }
             for item in trades.list_trades(ctx.db)
         ]
@@ -128,6 +148,7 @@ def register(app: Dash, ctx: Context) -> None:
         Output("trade-date", "value"),
         Output("trade-quantity", "value"),
         Output("trade-price", "value"),
+        Output("trade-cash", "value"),
         Input("trade-new", "n_clicks"),
         Input("trade-edit", "n_clicks"),
         State("trade-grid", "selectedRows"),
@@ -148,9 +169,10 @@ def register(app: Dash, ctx: Context) -> None:
                 row["date"],
                 str(row["quantity"]),
                 money.format_decimal_input(int(row["price_e6"]), 6),
+                bool(row["from_cash"]),
             )
         form = {"epoch": ctx.db.state().epoch, "request": str(uuid.uuid4())}
-        return True, "Nova operação", form, None, "buy", "", dates.today().isoformat(), "", ""
+        return True, "Nova operação", form, None, "buy", "", dates.today().isoformat(), "", "", True
 
     @app.callback(
         Output("trade-modal", "is_open", allow_duplicate=True),
@@ -164,6 +186,7 @@ def register(app: Dash, ctx: Context) -> None:
         State("trade-date", "value"),
         State("trade-quantity", "value"),
         State("trade-price", "value"),
+        State("trade-cash", "value"),
         running=[(Output("trade-save", "disabled"), True, False)],
         prevent_initial_call=True,
     )
@@ -175,13 +198,19 @@ def register(app: Dash, ctx: Context) -> None:
         day: str | None,
         quantity: str | None,
         price: str | None,
+        from_cash: bool,
     ) -> tuple[Any, ...]:
         ui.require_click(clicks)
         if not form:
             raise PreventUpdate
         try:
             data = trades.TradeInput(
-                ticker, dates.parse_date(day), Side(side), money.parse_quantity(quantity), money.parse_price(price)
+                ticker,
+                dates.parse_date(day),
+                Side(side),
+                money.parse_quantity(quantity),
+                money.parse_price(price),
+                bool(from_cash),
             )
             if form.get("ref"):
                 trades.update_trade(ctx.db, Ref.from_data(form["ref"]), data)

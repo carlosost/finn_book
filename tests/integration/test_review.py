@@ -237,7 +237,7 @@ def test_r07_stale_split_delete_is_refused(db, epoch):
     buy(db)
     prices.add_split(db, epoch, asset(db), d(1), 3, 1)
     with pytest.raises(ConflictError):
-        prices.delete_split(db, epoch, asset(db), d(1), (2, 1, 0))
+        prices.delete_split(db, epoch, asset(db), d(1), (2, 1, 0, None))
 
 
 def test_r08_copy_gives_up_when_the_file_is_held(db, tmp_path, monkeypatch):

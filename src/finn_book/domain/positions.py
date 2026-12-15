@@ -3,7 +3,7 @@
 from bisect import bisect_right
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from enum import StrEnum
 from fractions import Fraction
 
@@ -131,3 +131,17 @@ def unadjust(price: Fraction, day: date, splits: Sequence[Split]) -> Fraction:
         if split.ex_date > day:
             price *= split.ratio
     return price
+
+
+def cash_in_lieu(trades: Sequence[Trade], splits: Sequence[Split]) -> list[tuple[date, int]]:
+    """The cash really received for fractions: only events that left one while shares were held."""
+    if not any(split.cash_in_lieu_cents for split in splits):
+        return []
+    timeline = replay(trades, splits)
+    received = []
+    for split in splits:
+        if split.cash_in_lieu_cents:
+            held = timeline.at(split.ex_date - timedelta(days=1)).quantity
+            if (held * split.ratio).denominator != 1:
+                received.append((split.ex_date, split.cash_in_lieu_cents))
+    return received

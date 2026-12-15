@@ -26,7 +26,8 @@ class Holding:
     @cached_property
     def _marks(self) -> tuple[list[date], list[int]]:
         # A recorded close wins over a trade on the same day; a trade wins over an older close.
-        marks = {t.date: t.price_e6 for t in sorted(self.trades, key=lambda t: (t.date, t.id))}
+        ordered = sorted(self.trades, key=lambda t: (t.date, t.side is Side.SELL, t.id))  # as replayed
+        marks = {t.date: t.price_e6 for t in ordered}
         marks.update(self.prices)
         days = sorted(marks)
         return days, [marks[day] for day in days]
@@ -86,6 +87,10 @@ class Holding:
             return Fraction(0)
         return min(Fraction(sold), self.overnight(day)) * price * CENTS_PER_E6
 
+    def purchases(self, day: date) -> Fraction:
+        bought, price = self._average_price(day, Side.BUY)
+        return bought * price * CENTS_PER_E6
+
     def flows(self) -> tuple[dict[date, Fraction], dict[date, Fraction]]:
         money_in: dict[date, Fraction] = defaultdict(Fraction)
         money_out: dict[date, Fraction] = defaultdict(Fraction)
@@ -134,7 +139,8 @@ def time_weighted_index(holdings: Sequence[Holding]) -> Series:
             before = sum((holding.value_before_buys(day) for holding in holdings), Fraction(0))
             index *= float(before / previous)
             base = before
-            recycled = min(bought, sum((holding.recyclable(day) for holding in holdings), Fraction(0)))
+            purchases = [holding.purchases(day) for holding in holdings]
+            recycled = netted_purchases(purchases, [holding.recyclable(day) for holding in holdings])
             bought -= recycled
             paid -= recycled
         base += bought
@@ -143,6 +149,25 @@ def time_weighted_index(holdings: Sequence[Holding]) -> Series:
         series.append((day, index))
         previous = value
     return series
+
+
+def netted_purchases[Amount: (int, Fraction)](bought: Sequence[Amount], sold: Sequence[Amount]) -> Amount:
+    """How much of the day's purchases its own sales paid for, in the most favourable possible order.
+
+    Each ticker buys before it sells, so tickers cannot fund each other in a circle. The order needing the
+    least money up front (Johnson's rule): those that give back at least what they take, cheapest first;
+    then the others, biggest proceeds first.
+    """
+    pairs = list(zip(bought, sold, strict=True))
+    givers = sorted((pair for pair in pairs if pair[1] >= pair[0]), key=lambda pair: pair[0])
+    takers = sorted((pair for pair in pairs if pair[1] < pair[0]), key=lambda pair: -pair[1])
+    total = spent = peak = bought[0] * 0
+    for cost, proceeds in givers + takers:
+        total += cost
+        spent += cost
+        peak = max(peak, spent)
+        spent -= proceeds
+    return total - peak
 
 
 def rebase(series: Series, start: date | None) -> Series:

@@ -2,8 +2,18 @@
 
 ## Onde ficam
 
-`data/finn_book.db` na raiz do projeto, qualquer que seja o diretório de onde o app foi iniciado. Mude com
-`FINN_DATA_DIR` ou `--data-dir`. A pasta está no `.gitignore` e fora da imagem Docker. `make clean` não a toca.
+| Sistema | Pasta |
+| --- | --- |
+| macOS | `~/Library/Application Support/MyBudget/` |
+| Linux | `$XDG_DATA_HOME/mybudget/` ou `~/.local/share/mybudget/` |
+| Docker | volume em `/data` |
+
+Fica fora do repositório de propósito: `git clean -fdX` apaga arquivos ignorados. Mude com `FINN_DATA_DIR` ou
+`--data-dir`. Todos os clones do projeto usam a mesma pasta, então use outra ao desenvolver.
+
+Versões anteriores usavam `data/` dentro do projeto. Esses dados **nunca** são copiados sozinhos, porque podem
+estar desatualizados. Se a pasta nova nunca foi usada, o app para e mostra o comando para trazê-los (o original fica
+intacto) ou começar do zero. Se a pasta nova já está em uso, só avisa.
 O banco não é criptografado: use a criptografia de disco do sistema.
 
 ## Tabelas
@@ -14,8 +24,9 @@ O banco não é criptografado: use a criptografia de disco do sistema.
 | `category` | Tipo, nome e chave normalizada, única por tipo |
 | `entry` | Lançamento: categoria, data, `amount_cents`, pago, fixo, descrição |
 | `asset` | Ticker, ação ou índice, setor |
-| `trade` | Operação: data, lado, quantidade, `price_e6` como negociado |
-| `split` | Evento: `denominator` ações antigas viram `numerator` novas |
+| `trade` | Operação: data, lado, quantidade, `price_e6` como negociado, `from_cash` (movimenta o caixa) |
+| `cash_opening` | Saldo inicial: no máximo uma linha, valor no começo do dia |
+| `split` | Evento: `denominator` ações antigas viram `numerator` novas; `cash_paid_on` é quando o dinheiro das frações entrou |
 | `price` | Fechamento por ativo e dia como negociado, com origem (manual, yahoo, demo) |
 
 Valores têm `CHECK` de tipo e faixa, datas têm `CHECK` de formato real e as referências usam `RESTRICT`.
@@ -32,7 +43,17 @@ Se o banco atual estiver ilegível, o app se recusa a abrir. `make restore FILE=
 o arquivo ilegível para `backups/finn_book-*ilegivel*.db` e restaura. Pela tela o limite é 50 MB; pelo terminal
 não há limite.
 
-Os backups não são apagados automaticamente. Guarde uma cópia fora deste computador.
+Um backup automático `finn_book-auto-AAAAMMDD.db` é criado por dia com o app aberto. Só esses passam por rotação
+(30 mais recentes e o primeiro de cada um dos últimos 12 meses). Os demais não são apagados. Guarde uma cópia fora
+deste computador.
+
+Um banco ausente em pasta já usada, vazio, sem tabelas, danificado ou de outro programa não abre. `restore` e
+`new` guardam o arquivo ilegível, junto com seu journal, antes de substituí-lo. Banco ocupado, sem permissão ou de
+versão mais nova nunca é tratado como danificado.
+
+Na migração para a versão com caixa (0002), as operações que já existiam ficam com "Movimenta o caixa" desligado,
+para o saldo não mudar sozinho. Edite-as se saíram do caixa. Pelo mesmo motivo, dinheiro de frações já registrado
+fica sem data de recebimento, fora do caixa, até você informar a data.
 
 ## Migrações
 

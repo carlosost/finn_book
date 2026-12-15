@@ -1,6 +1,7 @@
 """Where things live and how the server listens. Never depends on the working directory."""
 
 import os
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -11,10 +12,18 @@ LOOPBACK = "127.0.0.1"
 def default_data_dir() -> Path:
     if override := os.environ.get("FINN_DATA_DIR"):
         return Path(override).expanduser().resolve()
+    # Never inside the repository: `git clean -fdX` deletes ignored files, database and backups included.
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "MyBudget"
+    if (xdg := os.environ.get("XDG_DATA_HOME")) and Path(xdg).is_absolute():
+        return Path(xdg) / "mybudget"
+    return Path.home() / ".local" / "share" / "mybudget"
+
+
+def previous_data_dir() -> Path:
+    """Where versions before 1.0 kept the data."""
     root = Path(__file__).resolve().parents[2]
-    if (root / "pyproject.toml").is_file():
-        return root / "data"
-    return Path.home() / ".finn_book"
+    return root / "data" if (root / "pyproject.toml").is_file() else Path.home() / ".finn_book"
 
 
 def _env_port(name: str, fallback: int) -> int:

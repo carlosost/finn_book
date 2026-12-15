@@ -10,7 +10,7 @@ from dash.exceptions import PreventUpdate
 
 from finn_book.domain import dates, money
 from finn_book.domain.errors import DomainError
-from finn_book.services import categories, entries
+from finn_book.services import cash, categories, entries
 from finn_book.services.categories import Kind
 from finn_book.services.common import Ref
 from finn_book.web.context import Context
@@ -72,6 +72,7 @@ def layout() -> html.Div:
         [
             dcc.Store(id="entry-open"),
             dcc.Store(id="entry-form"),
+            dcc.Store(id="entry-auto-pending"),
             dbc.Modal(
                 [
                     dbc.ModalHeader(dbc.ModalTitle(id="entry-title")),
@@ -145,6 +146,7 @@ def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of sm
             form = {"epoch": epoch, "request": str(uuid.uuid4())}
             first = options[0]["value"] if options else ""
             values = (first, "", dates.today().isoformat(), "", True, False)
+        form |= {"key": uuid.uuid4().hex, "today": dates.today().isoformat()}
         title = f"Editar {noun}" if row else f"Adicionar {noun}"
         hint = None if options else error_alert(f"Nenhuma categoria de {noun}. Crie uma abaixo.")
         return (True, title, form, hint, kind.value, options, *values, "")
@@ -233,7 +235,44 @@ def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of sm
                 entries.create_entry(ctx.db, form.get("epoch", ""), form.get("request"), data)
         except DomainError as error:
             return no_update, error_alert(error), no_update, no_update
-        return False, None, ctx.db.state().token, notice("Lançamento salvo.")
+        message = "Lançamento salvo."
+        opening = cash.get_opening(ctx.db)
+        color = "success"
+        if opening and data.settled and data.date < opening[0]:
+            message += " É anterior ao saldo inicial, então não altera o caixa."
+            color = "warning"  # stays until dismissed
+        return False, None, ctx.db.state().token, notice(message, color)
+
+    # In the browser, so it always sees the switch as it is now, however fast the date is typed.
+    # A future date turns "paid" off; leaving the future undoes that, and only that, in the same form.
+    app.clientside_callback(
+        """function (day, form, paid, flipped) {
+            const keep = window.dash_clientside.no_update;
+            if (!day || !form) return [keep, keep];
+            if (day > form.today) return paid ? [false, form.key] : [keep, keep];
+            return flipped === form.key ? [true, null] : [keep, keep];
+        }""",
+        Output("entry-settled", "value", allow_duplicate=True),
+        Output("entry-auto-pending", "data"),
+        Input("entry-date", "value"),
+        State("entry-form", "data"),
+        State("entry-settled", "value"),
+        State("entry-auto-pending", "data"),
+        prevent_initial_call=True,
+    )
+
+    # Switching "paid" back on by hand while the date is in the future takes that decision over from the rule.
+    app.clientside_callback(
+        """function (paid, day, form) {
+            const taken = paid && day && form && day > form.today;
+            return taken ? null : window.dash_clientside.no_update;
+        }""",
+        Output("entry-auto-pending", "data", allow_duplicate=True),
+        Input("entry-settled", "value"),
+        State("entry-date", "value"),
+        State("entry-form", "data"),
+        prevent_initial_call=True,
+    )
 
     @app.callback(
         Output("entry-modal", "is_open", allow_duplicate=True),

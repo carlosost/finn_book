@@ -79,7 +79,8 @@ Kept: uv and its lockfile, the Makefile approach, the multi-stage non-root image
 - The 26 CDN themes became an offline light and dark switch.
 - The profile mock-up is gone, and "Recorrente" is now "Fixo", a label without repetition.
 - Amounts such as `1000.50` and `12.345,678` are rejected instead of guessed.
-- The balance shown first is the settled one (41,470 on the demo data); 19,470 is the projected one.
+- The balance shown first is cash: opening balance, settled entries and trades paid from cash (32,203 on the demo
+  data; 41,470 counting entries alone, 19,470 with pending entries).
 - Category pies became ranked bars, and the sector radar became grouped bars, so values can be compared.
 - The app starts empty. The old CSVs are available only as demo data.
 
@@ -115,3 +116,19 @@ A separate reviewer audited the rebuild and reported 18 defects (R1 to R18), all
 | R16 | Low | Port and host variables, zero cash | Honored |
 | R17 | Medium | Category could disagree with the chosen kind | Validated |
 | R18 | Low | A saved asset selection was erased | Options at mount |
+
+## Pre-1.0 audit, part A: safe for real money
+
+A later audit of the published app found that it was not yet safe for real records. Eight items were fixed
+(`tests/integration/test_real_money.py`, A1 to A8): trades move cash, opening balance, future entries are pending,
+a same-day return bug introduced by R5, editable events, data outside the repository, no silent empty book,
+automatic backups.
+
+An independent review of that change then found 15 defects, 4 of them critical
+(`tests/integration/test_money_review.py`, M01 to M15), and a second pass over those fixes found 9 more, 2 critical
+(`tests/integration/test_money_review2.py`, N1 to N9). The worst could replace a healthy but busy database, restore
+stale data, or import an incomplete book. All were fixed before merging. A third pass found no critical or high
+issue and four smaller ones, also fixed (`test_p1_*` to `test_p3_*`, and one hint).
+
+One design change came from it: data in the old `data/` folder is never copied automatically. The app stops and
+prints the command that brings it over.

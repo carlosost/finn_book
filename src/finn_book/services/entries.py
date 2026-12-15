@@ -1,12 +1,12 @@
 from dataclasses import dataclass, field
 from datetime import date
 
-from sqlalchemy import ColumnElement, select
+from sqlalchemy import ColumnElement, and_, not_, select
 from sqlalchemy.orm import Session
 
 from finn_book.db.engine import Database
-from finn_book.db.models import Category, Entry, Meta
-from finn_book.domain.dates import MAX_DATE, MIN_DATE, Period
+from finn_book.db.models import CashOpening, Category, Entry, Meta
+from finn_book.domain.dates import MAX_DATE, MIN_DATE, Period, format_date, today
 from finn_book.domain.errors import ConflictError, ValidationError
 from finn_book.domain.money import MAX_CENTS
 from finn_book.services.categories import Kind
@@ -46,7 +46,8 @@ class EntryFilter:
         if self.category_ids:
             found.append(Entry.category_id.in_(self.category_ids))
         if self.settled is not None:
-            found.append(Entry.settled == self.settled)
+            happened = and_(Entry.settled, Entry.date <= today())
+            found.append(happened if self.settled else not_(happened))
         if self.fixed is not None:
             found.append(Entry.fixed == self.fixed)
         return found
@@ -72,11 +73,20 @@ def _validated(data: EntryInput) -> tuple[EntryInput, int]:
         raise ValidationError("O valor deve ser maior que zero e estar dentro do limite aceito.")
     if not MIN_DATE <= data.date <= MAX_DATE:
         raise ValidationError("Data inválida.")
+    if data.settled:
+        _check_not_future(data.date)
     text = clean_text(data.description, DESCRIPTION_LIMIT, "descrição")
     cleaned = EntryInput(
         data.category_id, data.date, data.amount_cents, bool(data.settled), bool(data.fixed), text, data.kind
     )
     return cleaned, data.category_id
+
+
+def _check_not_future(day: date) -> None:
+    if day > today():
+        raise ValidationError(
+            "Um lançamento com data futura não pode estar pago nem recebido. Deixe-o pendente ou use a data de hoje."
+        )
 
 
 def _check_category(session: Session, category_id: int, kind: Kind | None) -> None:
@@ -137,6 +147,14 @@ def set_settled(db: Database, ref: Ref, settled: bool) -> None:
         if current and current.version == ref.version + 1 and current.settled == settled:
             return  # the same click, arriving twice
         row = locate(session, Entry, ref)
+        if settled:
+            _check_not_future(row.date)
+            opening = session.get(CashOpening, 1)
+            if opening and row.date < opening.date:
+                raise ValidationError(
+                    f"Este lançamento é anterior ao saldo inicial ({format_date(opening.date)}) e não mudaria o caixa. "
+                    "Use Editar: informe o dia do pagamento, ou mantenha a data se já estava pago antes desse saldo."
+                )
         row.settled = settled
         row.version += 1
 
@@ -149,7 +167,7 @@ def delete_entry(db: Database, ref: Ref) -> None:
 
 def list_entries(db: Database, filters: EntryFilter | None = None) -> list[EntryView]:
     with db.read() as session:
-        epoch = session.get_one(Meta, 1).epoch
+        epoch, now = session.get_one(Meta, 1).epoch, today()
         query = (
             select(Entry, Category)
             .join(Category)
@@ -164,7 +182,8 @@ def list_entries(db: Database, filters: EntryFilter | None = None) -> list[Entry
                 category=category.name,
                 date=row.date,
                 amount_cents=row.amount_cents,
-                settled=row.settled,
+                # Paid rows dated ahead can only come from older versions: they have not happened yet.
+                settled=row.settled and row.date <= now,
                 fixed=row.fixed,
                 description=row.description,
             )

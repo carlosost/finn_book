@@ -6,8 +6,10 @@ from typing import Any
 import dash_bootstrap_components as dbc
 from dash import Dash, Input, Output, State, dcc, html, no_update
 
+from finn_book.db.migrate import cli_command
+from finn_book.domain import dates, money
 from finn_book.domain.errors import DomainError, ValidationError
-from finn_book.services import backup
+from finn_book.services import autobackup, backup, cash
 from finn_book.web import ui
 from finn_book.web.context import Context
 
@@ -19,6 +21,7 @@ def layout(ctx: Context) -> html.Div:
     return ui.page(
         "Configurações",
         dcc.Store(id="settings-epoch", data=ctx.db.state().epoch),
+        _opening_panel(cash.get_opening(ctx.db)),
         ui.panel(
             html.P("Seus dados ficam só neste arquivo:"),
             html.Code(str(ctx.settings.db_path), className="path"),
@@ -34,12 +37,16 @@ def layout(ctx: Context) -> html.Div:
                 className="toolbar",
             ),
             dcc.Download(id="backup-file"),
+            html.P(_automatic(ctx), className="tile-note"),
             html.Div(id="backup-result"),
             title="Backup",
         ),
         ui.panel(
             html.P("Restaurar substitui todos os dados. Antes disso, um backup de segurança é criado."),
-            html.P("Até 50 MB pela tela. Arquivos maiores: make restore FILE=arquivo.db", className="tile-note"),
+            html.P("Até 50 MB pela tela. Arquivos maiores, com o app parado:", className="tile-note mb-1"),
+            html.Code(
+                cli_command(ctx.settings.data_dir, "restore", "ARQUIVO.db", "--yes"), className="path d-block mb-3"
+            ),
             dcc.Upload(
                 id="restore-upload",
                 children="Clique ou arraste um backup .db",
@@ -60,7 +67,102 @@ def layout(ctx: Context) -> html.Div:
     )
 
 
+def _automatic(ctx: Context) -> str:
+    last = autobackup.latest(ctx.settings.backups_dir)
+    when = dates.format_date(last) if last else "ainda nenhum"
+    return (
+        f"Backup automático diário, com os últimos {autobackup.KEEP_DAYS} dias e {autobackup.KEEP_MONTHS} meses. "
+        f"Último: {when}. Baixe um de vez em quando para guardar fora deste computador."
+    )
+
+
+def _seen(value: cash.Opening | None) -> dict[str, Any] | None:
+    return {"date": value[0].isoformat(), "cents": value[1]} if value else None
+
+
+def _from_seen(data: dict[str, Any] | None) -> cash.Opening | None:
+    return (dates.parse_date(data["date"]), int(data["cents"])) if data else None
+
+
+def _opening_panel(current: cash.Opening | None) -> html.Section:
+    day, amount = (current[0].isoformat(), current[1]) if current else (dates.today().isoformat(), None)
+    text = ""
+    if amount is not None:
+        text = ("-" if amount < 0 else "") + money.format_decimal_input(abs(amount), 2)
+    return ui.panel(
+        html.P(
+            "Quanto havia em caixa no começo do dia escolhido. Não conta como receita. "
+            "O que tem data anterior continua nos relatórios, mas não muda o caixa."
+        ),
+        # What this page showed, so a change made in another tab is not overwritten.
+        dcc.Store(id="opening-seen", data=_seen(current)),
+        html.Div(id="opening-error"),
+        html.Div(
+            [
+                ui.field("Saldo (R$)", dbc.Input(id="opening-amount", value=text), "opening-amount"),
+                ui.field("No começo do dia", ui.date_input("opening-date", day), "opening-date"),
+            ],
+            className="form-grid mb-3",
+        ),
+        html.Div(
+            [
+                dbc.Button("Salvar saldo inicial", id="opening-save", color="primary"),
+                dbc.Button("Remover", id="opening-clear", color="danger", outline=True, disabled=current is None),
+            ],
+            className="toolbar",
+        ),
+        title="Saldo inicial",
+    )
+
+
 def register(app: Dash, ctx: Context) -> None:
+    @app.callback(
+        Output("opening-error", "children"),
+        Output("opening-seen", "data"),
+        Output("changed", "data", allow_duplicate=True),
+        Output("notices", "children", allow_duplicate=True),
+        Input("opening-save", "n_clicks"),
+        State("opening-amount", "value"),
+        State("opening-date", "value"),
+        State("opening-seen", "data"),
+        State("settings-epoch", "data"),
+        running=[(Output("opening-save", "disabled"), True, False)],
+        prevent_initial_call=True,
+    )
+    def save_opening(
+        clicks: int | None, amount: str | None, day: str | None, seen: dict[str, Any] | None, epoch: str | None
+    ) -> tuple[Any, ...]:
+        ui.require_click(clicks)
+        try:
+            new = (dates.parse_date(day), money.parse_signed_brl(amount))
+            cash.set_opening(ctx.db, epoch or "", *new, seen=_from_seen(seen))
+        except DomainError as error:
+            return ui.error_alert(error), no_update, no_update, no_update
+        return None, _seen(new), ctx.db.state().token, ui.notice("Saldo inicial salvo.")
+
+    @app.callback(
+        Output("opening-error", "children", allow_duplicate=True),
+        Output("opening-seen", "data", allow_duplicate=True),
+        Output("opening-amount", "value"),
+        Output("changed", "data", allow_duplicate=True),
+        Output("notices", "children", allow_duplicate=True),
+        Input("opening-clear", "n_clicks"),
+        State("opening-seen", "data"),
+        State("settings-epoch", "data"),
+        prevent_initial_call=True,
+    )
+    def clear_opening(clicks: int | None, seen: dict[str, Any] | None, epoch: str | None) -> tuple[Any, ...]:
+        ui.require_click(clicks)
+        try:
+            cash.clear_opening(ctx.db, epoch or "", _from_seen(seen))
+        except DomainError as error:
+            return ui.error_alert(error), no_update, no_update, no_update, no_update
+        return None, None, "", ctx.db.state().token, ui.notice("Saldo inicial removido.")
+
+    @app.callback(Output("opening-clear", "disabled"), Input("opening-seen", "data"))
+    def can_clear(seen: dict[str, Any] | None) -> bool:
+        return not seen
+
     @app.callback(
         Output("backup-file", "data"),
         Input("backup-download", "n_clicks"),

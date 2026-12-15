@@ -6,6 +6,7 @@ from sqlalchemy import select
 
 from finn_book.db.engine import Database
 from finn_book.db.models import Category, Entry
+from finn_book.domain import dates
 from finn_book.services.categories import Kind
 from finn_book.services.entries import EntryFilter
 
@@ -60,16 +61,17 @@ def overall_totals(db: Database) -> Totals:
     with db.read() as session:
         query = (
             # Summed here, not in SQL: SUM overflows at 64 bits.
-            select(Category.kind, Entry.settled, Entry.amount_cents).select_from(Entry).join(Category)
+            select(Category.kind, Entry.date, Entry.settled, Entry.amount_cents).select_from(Entry).join(Category)
         )
-        totals = Totals()
-        for kind, settled, cents in session.execute(query):
-            totals.add(Kind(kind), settled, int(cents))
+        totals, today = Totals(), dates.today()
+        for kind, day, settled, cents in session.execute(query):
+            totals.add(Kind(kind), settled and day <= today, int(cents))
         return totals
 
 
 def build_report(db: Database, filters: EntryFilter) -> Report:
     report = Report(overall_totals(db))
+    today = dates.today()
     months: dict[date, list[int]] = defaultdict(lambda: [0, 0])
     days: dict[date, list[int]] = defaultdict(lambda: [0, 0])
     groups: tuple[dict[str, int], dict[str, int]] = (defaultdict(int), defaultdict(int))
@@ -82,7 +84,7 @@ def build_report(db: Database, filters: EntryFilter) -> Report:
             .where(*filters.clauses())
         )
         for day, kind, name, settled, cents in session.execute(query):
-            report.selected.add(Kind(kind), settled, cents)
+            report.selected.add(Kind(kind), settled and day <= today, cents)
             side = 0 if kind == Kind.INCOME else 1
             months[day.replace(day=1)][side] += cents
             days[day][side] += cents

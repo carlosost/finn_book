@@ -22,6 +22,7 @@ class TradeInput:
     side: Side
     quantity: int
     price_e6: int
+    from_cash: bool = True
 
 
 @dataclass(frozen=True)
@@ -32,6 +33,7 @@ class TradeView:
     side: Side
     quantity: int
     price_e6: int
+    from_cash: bool
 
     @property
     def value(self) -> Fraction:
@@ -63,7 +65,7 @@ def _validated(data: TradeInput) -> TradeInput:
         raise ValidationError("Quantidade inválida.")
     if type(data.price_e6) is not int or not 0 < data.price_e6 <= MAX_PRICE_E6:
         raise ValidationError("Preço inválido.")
-    return TradeInput(ticker, data.date, Side(data.side), data.quantity, data.price_e6)
+    return TradeInput(ticker, data.date, Side(data.side), data.quantity, data.price_e6, bool(data.from_cash))
 
 
 def create_trade(db: Database, epoch: str, request_id: str | None, data: TradeInput) -> int:
@@ -73,7 +75,12 @@ def create_trade(db: Database, epoch: str, request_id: str | None, data: TradeIn
         existing = session.scalar(select(TradeRow).where(TradeRow.request_id == request))
         if existing:
             saved = TradeInput(
-                existing.asset.ticker, existing.date, Side(existing.side), existing.quantity, existing.price_e6
+                existing.asset.ticker,
+                existing.date,
+                Side(existing.side),
+                existing.quantity,
+                existing.price_e6,
+                existing.from_cash,
             )
             if saved != data:
                 raise ConflictError("Esta operação já foi salva. Edite-a na lista de operações.")
@@ -87,6 +94,7 @@ def create_trade(db: Database, epoch: str, request_id: str | None, data: TradeIn
             price_e6=data.price_e6,
             request_id=request,
             version=1,
+            from_cash=data.from_cash,
         )
         session.add(row)
         check_timeline(session, asset.id)
@@ -101,6 +109,7 @@ def update_trade(db: Database, ref: Ref, data: TradeInput) -> None:
         row.asset = get_or_create(session, str(data.ticker))
         row.date, row.side = data.date, data.side.value
         row.quantity, row.price_e6 = data.quantity, data.price_e6
+        row.from_cash = data.from_cash
         row.version += 1
         session.flush()
         for asset_id in {previous, row.asset_id}:
@@ -123,7 +132,13 @@ def list_trades(db: Database) -> list[TradeView]:
         query = select(TradeRow, Asset).join(Asset).order_by(TradeRow.date.desc(), TradeRow.id.desc())
         return [
             TradeView(
-                Ref(epoch, row.id, row.version), asset.ticker, row.date, Side(row.side), row.quantity, row.price_e6
+                Ref(epoch, row.id, row.version),
+                asset.ticker,
+                row.date,
+                Side(row.side),
+                row.quantity,
+                row.price_e6,
+                row.from_cash,
             )
             for row, asset in session.execute(query)
         ]

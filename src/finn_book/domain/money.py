@@ -44,6 +44,14 @@ def parse_brl(text: str | None) -> int:
     return _check_range(_parse(text, 2, "o valor"), MAX_CENTS, "valor")
 
 
+def parse_signed_brl(text: str | None) -> int:
+    """An amount that may be zero or negative, such as an opening balance."""
+    cleaned = "".join((text or "").split())
+    sign = -1 if cleaned.startswith("-") else 1
+    value = _parse(cleaned.removeprefix("-"), 2, "o saldo")
+    return sign * (value if value == 0 else _check_range(value, MAX_CENTS, "saldo"))
+
+
 def parse_optional_brl(text: str | None) -> int:
     """An optional amount: blank and zero both mean none."""
     if not (text or "").strip():

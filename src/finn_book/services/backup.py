@@ -14,8 +14,8 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from finn_book.db import migrate
-from finn_book.db.connection import make_engine
-from finn_book.db.engine import Database, backup_name, copy_database
+from finn_book.db.connection import connect_existing, make_engine
+from finn_book.db.engine import Database, backup_name, copy_database, mark_used, set_journal_aside, snapshot
 from finn_book.db.models import Asset, Base
 from finn_book.domain.dates import MAX_DATE, MIN_DATE
 from finn_book.domain.errors import ConflictError, ValidationError
@@ -26,14 +26,52 @@ MAX_COUNTER = 2**52
 _HEADER = b"SQLite format 3\x00"
 
 
-def create_backup(db: Database, directory: Path, label: str = "backup") -> Path:
+def create_backup(db: Database, directory: Path, label: str = "backup", *, filename: str | None = None) -> Path:
     directory.mkdir(parents=True, exist_ok=True, mode=0o700)
-    target = directory / backup_name(label)
+    target = directory / (filename or backup_name(label))
     migrate.check_is_ours(db.path)
     with db.exclusive():
-        copy_database(db.path, target)
-    target.chmod(0o600)
+        snapshot(db.path, target)
     return target
+
+
+def read_backup(file: Path, scratch_in: Path) -> bytes:
+    """What is committed in `file`.
+
+    Always through the backup API: plain bytes miss a WAL, ignore a journal, and tear under a writer.
+    """
+    with TemporaryDirectory(dir=scratch_in) as scratch:
+        settled = Path(scratch) / "settled.db"
+        try:
+            copy_database(file, settled)
+        except migrate.UnreadableError as error:
+            # Not its own message, whose commands would target the folder of the file being imported.
+            raise ValidationError(
+                f"{file} está danificado ou não é um backup do MyBudget. Nada foi alterado."
+            ) from error
+        return settled.read_bytes() if settled.exists() else b""
+
+
+def start_over(path: Path, backups_dir: Path) -> Path | None:
+    """An empty database, only where there is no readable one. An unreadable file is set aside, never deleted."""
+    aside = None
+    if path.exists():
+        try:
+            migrate.check_is_ours(path)
+            if migrate.needs_upgrade(path):
+                Database.open(path)  # proves it can be used before refusing to replace it
+        except (migrate.UnreadableError, migrate.MigrationError):
+            aside = _set_aside(path, backups_dir)
+    Database.create(path)
+    return aside
+
+
+def _set_aside(path: Path, backups_dir: Path) -> Path:
+    backups_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+    aside = backups_dir / backup_name("ilegivel")
+    os.replace(path, aside)
+    set_journal_aside(path, paired_with=aside)
+    return aside
 
 
 def backup_bytes(db: Database) -> bytes:
@@ -67,14 +105,13 @@ def restore(
         with db.exclusive():
             if expected_epoch is not None and _epoch(db.path) != expected_epoch:
                 raise ConflictError("Os dados já foram restaurados. Recarregue a página antes de restaurar de novo.")
-            copy_database(db.path, safety)
+            snapshot(db.path, safety)
             copy_database(candidate, db.path)
-        safety.chmod(0o600)
         return safety
 
 
-def recover(path: Path, content: bytes, backups_dir: Path) -> Path:
-    """Restore over a file that cannot be opened. It is set aside, never deleted."""
+def recover(path: Path, content: bytes, backups_dir: Path) -> Path | None:
+    """Restore where the database is missing or cannot be opened. What was there is set aside, never deleted."""
     _check_upload(content, None)
     with TemporaryDirectory(dir=path.parent) as scratch:
         candidate = Path(scratch) / "candidate.db"
@@ -82,27 +119,24 @@ def recover(path: Path, content: bytes, backups_dir: Path) -> Path:
         candidate.chmod(0o600)
         _prepare(candidate, Path(scratch) / "reference.db")
 
-        backups_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        aside = backups_dir / backup_name("ilegivel")
-        os.replace(path, aside)
-        journal = path.with_name(f"{path.name}-journal")
-        if journal.exists():
-            os.replace(journal, aside.with_name(f"{aside.name}-journal"))
+        aside = _set_aside(path, backups_dir) if path.exists() else None
+        set_journal_aside(path)
         os.replace(candidate, path)
+        mark_used(path)
         return aside
 
 
 def _check_upload(content: bytes, max_bytes: int | None) -> None:
     if max_bytes is not None and len(content) > max_bytes:
         raise ValidationError(
-            f"O arquivo passa de {max_bytes // 1024 // 1024} MB. Restaure pelo terminal: make restore FILE=arquivo.db"
+            f"O arquivo passa de {max_bytes // 1024 // 1024} MB. Use o comando de terminal mostrado em Configurações."
         )
     if not content.startswith(_HEADER):
         raise ValidationError("O arquivo enviado não é um backup do MyBudget.")
 
 
 def _epoch(path: Path) -> str:
-    with closing(sqlite3.connect(path, timeout=1)) as connection:
+    with closing(connect_existing(path, timeout=1)) as connection:
         return str(connection.execute("SELECT epoch FROM meta WHERE id = 1").fetchone()[0])
 
 
@@ -125,7 +159,11 @@ def _prepare(candidate: Path, reference: Path) -> None:
             if connection.execute("PRAGMA foreign_key_check").fetchone():
                 raise ValidationError("O backup tem referências inválidas.")
 
-        migrate.check_is_ours(candidate)
+        try:
+            migrate.check_is_ours(candidate)
+        except migrate.UnreadableError as error:
+            # Not its own message: that one offers commands aimed at the temporary copy.
+            raise ValidationError("O arquivo está danificado ou não é um backup do MyBudget.") from error
         if migrate.needs_upgrade(candidate):
             migrate.upgrade(candidate)
         migrate.upgrade(reference)

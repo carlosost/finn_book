@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, MetaData, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, ForeignKey, Index, MetaData, String, UniqueConstraint, false
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 from finn_book.domain.money import MAX_CENTS, MAX_PRICE_E6, MAX_QUANTITY
@@ -95,6 +95,7 @@ class TradeRow(Base):
         _integer("price_e6", 1, MAX_PRICE_E6),
         _iso_date("date"),
         CheckConstraint("side IN ('buy', 'sell')", name="side"),
+        CheckConstraint("from_cash IN (0, 1)", name="from_cash"),
         Index(None, "asset_id", "date"),
         {"sqlite_autoincrement": True},
     )
@@ -107,6 +108,7 @@ class TradeRow(Base):
     price_e6: Mapped[int]
     request_id: Mapped[str] = mapped_column(String(36), unique=True)
     version: Mapped[int] = mapped_column(default=1)
+    from_cash: Mapped[bool] = mapped_column(server_default=false())
 
     asset: Mapped[Asset] = relationship()
 
@@ -119,6 +121,7 @@ class SplitRow(Base):
         _integer("cash_in_lieu_cents", 0, MAX_CENTS),
         _iso_date("ex_date"),
         CheckConstraint("source IN ('manual', 'yahoo')", name="source"),
+        _iso_date("cash_paid_on"),
     )
 
     asset_id: Mapped[int] = mapped_column(ForeignKey("asset.id", ondelete="RESTRICT"), primary_key=True)
@@ -127,6 +130,8 @@ class SplitRow(Base):
     denominator: Mapped[int]
     cash_in_lieu_cents: Mapped[int] = mapped_column(default=0)
     source: Mapped[str] = mapped_column(String(10))
+    # When the money for fractions arrived; empty means it does not move cash.
+    cash_paid_on: Mapped[dt.date | None]
 
 
 class PriceRow(Base):
@@ -142,3 +147,18 @@ class PriceRow(Base):
     date: Mapped[dt.date] = mapped_column(primary_key=True)
     close_e6: Mapped[int]
     source: Mapped[str] = mapped_column(String(10))
+
+
+class CashOpening(Base):
+    """What was in cash at the start of `date`. At most one row."""
+
+    __tablename__ = "cash_opening"
+    __table_args__ = (
+        CheckConstraint("id = 1", name="singleton"),
+        _integer("amount_cents", -MAX_CENTS, MAX_CENTS),
+        _iso_date("date"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    date: Mapped[dt.date]
+    amount_cents: Mapped[int]

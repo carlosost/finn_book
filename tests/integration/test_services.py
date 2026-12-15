@@ -283,7 +283,7 @@ def test_manual_splits(db, epoch):
     prices.add_split(db, epoch, asset, when, 2, 1)
     trade(db, side=Side.SELL, qty=200, day=when)
     with pytest.raises(ValidationError):
-        prices.delete_split(db, epoch, asset, when, (2, 1, 0))
+        prices.delete_split(db, epoch, asset, when, (2, 1, 0, None))
     assert len(prices.list_splits(db)) == 1
     bad = [
         (asset, when, 3, 1),

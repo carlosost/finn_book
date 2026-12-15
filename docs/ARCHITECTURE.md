@@ -43,8 +43,10 @@ web  ->  services  ->  domain
   evento depois dele.
 - **Retorno ponderado pelo tempo:** em dia com compra há dois períodos. Antes: ações que já existiam, ao preço da
   compra, sobre o fechamento anterior. Depois: `(fechamento + vendas) / (esse valor + compras)`. Assim um aporte
-  não dilui nem amplia o ganho que já existia. Venda reinvestida no mesmo dia não é aporte. Fração de evento sem
+  não dilui nem amplia o ganho que já existia. Venda reinvestida no mesmo dia não é aporte quando existe uma ordem possível em que ela pagou a compra (em cada ticker, compras vêm antes de vendas). Fração de evento sem
   dinheiro informado conta a preço de mercado no retorno.
+- **Caixa:** saldo inicial + lançamentos realizados + operações que movimentam o caixa, só de datas entre o saldo
+  inicial e hoje (`services/cash.py`). Operação não é receita nem despesa.
 - **Períodos** terminam no dado mais recente, não em hoje, para cotações antigas continuarem visíveis.
 
 ## Concorrência

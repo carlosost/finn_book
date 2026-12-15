@@ -22,6 +22,7 @@ SPLIT_COLUMNS: list[dict[str, Any]] = [
     {"field": "ticker", "headerName": "Ativo"},
     {"field": "ratio", "headerName": "Antigas : novas", "minWidth": 140},
     {"field": "cash", "headerName": "Frações em dinheiro", "minWidth": 160, **ui.MONEY},
+    {"field": "paid_on", "headerName": "Recebido em", "minWidth": 130, **ui.DATE},
     {"field": "source", "headerName": "Origem"},
 ]
 
@@ -62,12 +63,23 @@ def _split_form() -> html.Div:
             ui.field("A cada ... ações antigas", dbc.Input(id="split-old", inputmode="numeric"), "split-old"),
             ui.field("... recebo novas", dbc.Input(id="split-new", inputmode="numeric"), "split-new"),
             ui.field(
-                "Dinheiro recebido pelas frações (opcional)",
-                dbc.Input(id="split-cash", inputmode="decimal"),
-                "split-cash",
-                "full",
+                "Dinheiro pelas frações (opcional)", dbc.Input(id="split-cash", inputmode="decimal"), "split-cash"
             ),
-            html.Div(dbc.Button("Salvar evento", id="split-save", color="primary"), className="full"),
+            ui.field("Dinheiro recebido em", ui.date_input("split-paid"), "split-paid"),
+            html.P(
+                "A data é obrigatória ao registrar o dinheiro. Se ele já foi lançado como receita, salve e depois "
+                "edite o evento apagando a data: assim fica fora do caixa.",
+                className="tile-note full mb-0",
+            ),
+            html.Div(
+                [
+                    dbc.Button("Salvar evento", id="split-save", color="primary"),
+                    dbc.Button(
+                        "Cancelar edição", id="split-cancel", color="secondary", outline=True, style={"display": "none"}
+                    ),
+                ],
+                className="full toolbar",
+            ),
         ],
         className="form-grid",
     )
@@ -77,6 +89,7 @@ def layout(ctx: Context) -> html.Div:
     return html.Div(
         [
             dcc.Store(id="market-epoch", data=ctx.db.state().epoch),
+            dcc.Store(id="split-editing"),
             _quotes(ctx),
             html.Div(
                 [
@@ -108,7 +121,10 @@ def layout(ctx: Context) -> html.Div:
             ),
             ui.panel(
                 html.Div(
-                    dbc.Button("Excluir evento", id="split-delete", color="danger", outline=True, disabled=True),
+                    [
+                        dbc.Button("Editar evento", id="split-edit", color="primary", outline=True, disabled=True),
+                        dbc.Button("Excluir evento", id="split-delete", color="danger", outline=True, disabled=True),
+                    ],
                     className="toolbar",
                 ),
                 ui.grid("split-grid", SPLIT_COLUMNS),
@@ -123,7 +139,7 @@ def _asset_id(value: str | None) -> int | None:
     return int(value) if value and str(value).isdecimal() else None
 
 
-def register(app: Dash, ctx: Context) -> None:
+def register(app: Dash, ctx: Context) -> None:  # noqa: C901 - a container of small callbacks
     @app.callback(
         Output("price-asset", "options"),
         Output("split-asset", "options"),
@@ -161,6 +177,7 @@ def register(app: Dash, ctx: Context) -> None:
                 "numerator": item.numerator,
                 "denominator": item.denominator,
                 "cash": item.cash_in_lieu_cents,
+                "paid_on": item.cash_paid_on.isoformat() if item.cash_paid_on else None,
                 "source": SOURCE.get(item.source, item.source),
             }
             for item in prices.list_splits(ctx.db)
@@ -199,6 +216,7 @@ def register(app: Dash, ctx: Context) -> None:
 
     @app.callback(
         Output("split-error", "children"),
+        Output("split-editing", "data"),
         Output("changed", "data", allow_duplicate=True),
         Output("notices", "children", allow_duplicate=True),
         Input("split-save", "n_clicks"),
@@ -208,6 +226,8 @@ def register(app: Dash, ctx: Context) -> None:
         State("split-old", "value"),
         State("split-new", "value"),
         State("split-cash", "value"),
+        State("split-paid", "value"),
+        State("split-editing", "data"),
         running=[(Output("split-save", "disabled"), True, False)],
         prevent_initial_call=True,
     )
@@ -219,21 +239,89 @@ def register(app: Dash, ctx: Context) -> None:
         old: str | None,
         new: str | None,
         cash: str | None,
+        paid: str | None,
+        editing: dict[str, Any] | None,
     ) -> tuple[Any, ...]:
         ui.require_click(clicks)
         try:
-            prices.add_split(
-                ctx.db,
-                epoch,
-                _asset_id(asset),
-                dates.parse_date(day),
-                money.parse_quantity(new),
-                money.parse_quantity(old),
-                money.parse_optional_brl(cash),
-            )
+            when = dates.parse_date(day)
+            numerator, denominator = money.parse_quantity(new), money.parse_quantity(old)
+            received = money.parse_optional_brl(cash)
+            paid_on = dates.parse_date(paid) if received and paid else None
+            if editing:
+                prices.update_split(
+                    ctx.db,
+                    str(editing["epoch"]),
+                    int(editing["asset_id"]),
+                    dates.parse_date(editing["date"]),
+                    (
+                        int(editing["numerator"]),
+                        int(editing["denominator"]),
+                        int(editing["cash"]),
+                        dates.parse_date(editing["paid_on"]) if editing["paid_on"] else None,
+                    ),
+                    when,
+                    numerator,
+                    denominator,
+                    received,
+                    paid_on,
+                )
+            else:
+                prices.add_split(ctx.db, epoch, _asset_id(asset), when, numerator, denominator, received, paid_on)
         except DomainError as error:
-            return ui.error_alert(error), no_update, no_update
-        return None, ctx.db.state().token, ui.notice("Evento salvo.")
+            return ui.error_alert(error), no_update, no_update, no_update
+        return None, None, ctx.db.state().token, ui.notice("Evento salvo.")
+
+    @app.callback(Output("split-edit", "disabled"), Input("split-grid", "selectedRows"))
+    def enable_edit(rows: list[dict[str, Any]] | None) -> bool:
+        return not rows
+
+    @app.callback(
+        Output("split-editing", "data", allow_duplicate=True),
+        Output("split-asset", "value"),
+        Output("split-date", "value"),
+        Output("split-old", "value"),
+        Output("split-new", "value"),
+        Output("split-cash", "value"),
+        Output("split-paid", "value"),
+        Output("split-error", "children", allow_duplicate=True),
+        Input("split-edit", "n_clicks"),
+        State("split-grid", "selectedRows"),
+        prevent_initial_call=True,
+    )
+    def edit_split(clicks: int | None, rows: list[dict[str, Any]] | None) -> tuple[Any, ...]:
+        ui.require_click(clicks)
+        row = ui.selected(rows)
+        received = money.format_decimal_input(int(row["cash"]), 2) if row["cash"] else ""
+        values = (
+            str(row["asset_id"]),
+            row["date"],
+            str(row["denominator"]),
+            str(row["numerator"]),
+            received,
+            row["paid_on"] or "",
+        )
+        return (dict(row), *values, None)
+
+    @app.callback(
+        Output("split-editing", "data", allow_duplicate=True),
+        Output("split-error", "children", allow_duplicate=True),
+        Input("split-cancel", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def cancel_edit(clicks: int | None) -> tuple[None, None]:
+        ui.require_click(clicks)
+        return None, None
+
+    @app.callback(
+        Output("split-asset", "disabled"),
+        Output("split-save", "children"),
+        Output("split-cancel", "style"),
+        Input("split-editing", "data"),
+    )
+    def show_editing(editing: dict[str, Any] | None) -> tuple[bool, str, dict[str, str]]:
+        label = "Salvar alterações" if editing else "Salvar evento"
+        return bool(editing), label, {} if editing else {"display": "none"}
 
     def register_delete(name: str, noun: str) -> None:
         @app.callback(Output(f"{name}-delete", "disabled"), Input(f"{name}-grid", "selectedRows"))
