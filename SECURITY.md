@@ -6,9 +6,8 @@ A versão mais recente da `main` e a última release.
 
 ## Como relatar
 
-Não publique detalhes exploráveis nem dados financeiros em uma issue. Abra uma
-[issue](https://github.com/carlosost/finn_book/issues/new) dizendo apenas que encontrou um problema de segurança e
-pedindo um canal privado.
+Use o [relato privado do GitHub](https://github.com/carlosost/finn_book/security/advisories/new). Não publique
+detalhes exploráveis em uma issue e não envie dados financeiros reais em nenhum relato.
 
 ## Modelo de ameaça
 

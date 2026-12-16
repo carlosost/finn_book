@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.2 - 2026-12-16
+
+### Corrigido
+- Fechar o terminal não parava o app quando não havia um shell entre o terminal e o `make serve`. O app seguia
+  segurando a porta e a trava da pasta de dados. Agora ele percebe que o `make` recebeu o sinal, faz o último
+  backup e sai.
+- `nohup make serve` parava ao fechar o terminal com o make do macOS (3.81). Agora continua rodando.
+- Com o terminal já fechado, o app podia sair com código 120 em vez do código certo (3 se o último backup falhou).
+
+### Mudou
+- Problemas de segurança são relatados em privado pelo GitHub (veja SECURITY.md).
+
 ## 1.0.1 - 2026-12-15
 
 **Atualize antes de registrar dados reais.**

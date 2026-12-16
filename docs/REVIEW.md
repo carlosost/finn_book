@@ -171,3 +171,27 @@ restore, the read-back of every backup and the suggestions.
 A second pass found no critical and 2 high defects in the redesign (an unverified copy preferred by dedupe, commits
 missed in WAL mode), plus mediums; covered by `test_x*` in `tests/integration/test_backup_review2.py`.
 A third pass found one high regression from those fixes and two smaller issues (`test_y*`), also fixed.
+
+## 1.0.2: a closed terminal that stopped nothing
+
+Found after 1.0.1 was released. When make is the session leader, only make receives the hangup, and it waits for
+its child without passing the signal on. The earlier probe waited longer than the 30 s periodic backup, so it
+passed while the server was still running.
+
+| Fix | Proof |
+| --- | --- |
+| V5 the server sees that its parent make was hung up (`finn_book/hangup.py`) | `test_v5_*` in `tests/e2e/test_acceptance.py` and `tests/unit/test_hangup.py` |
+| An ignored SIGHUP is copied back from make, which 3.81 resets in its children | `test_v5_nohup_make_*` |
+| A failed last backup exits 3 with the terminal gone | `test_v5_failed_last_backup_exits_3_*` |
+
+Two drafts watched the terminal instead and were rejected before release: the first killed `nohup make serve`, the
+second was shown by an independent review to stop trap, setsid and disown runs and to miss redirected output,
+`/dev/tty` and a signal sent only to make. The guard tests run those real commands.
+
+When no descriptor holds the terminal open, macOS sends no hangup to anyone, so there is nothing to react to.
+A second review pass found that `nohup make serve` under an ordinary shell still died (in 1.0.1 too), because the
+guard test had no shell in it. It now types the command into real bash and zsh sessions.
+
+Only a direct parent named make, gmake or gnumake is recognised: a nested make, or another wrapper that keeps a
+hangup to itself, is not. Another program named make that
+leaves SIGHUP at its default would be taken for a hung-up make.

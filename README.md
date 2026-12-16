@@ -94,6 +94,8 @@ importados em Preços e eventos: o dinheiro recebido por frações não vem da f
   Guarda as 30 cópias mais recentes, a mais completa de cada dia, 30 dias e 12 meses. Se falhar, um aviso vermelho
   aparece no app e, se for ao fechar, no terminal.
   Fica no mesmo disco, então baixe cópias.
+  Com `nohup` ou `make start`, fechar o terminal não para o app. Também pode não parar se o `make serve` foi
+  chamado por outro make, ou, no macOS, se entrada, saída e erro foram todos redirecionados.
 - Ao recuperar, o app mostra o que cada backup contém e não sugere um vazio se houver um com dados.
 - Se o banco sumir de uma pasta já usada ou ficar ilegível, o app não abre um vazio: mostra os comandos para
   restaurar ou começar do zero, já apontando para a pasta certa. Se a pasta inteira for apagada, não há como saber

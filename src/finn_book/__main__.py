@@ -16,7 +16,7 @@ from types import FrameType
 
 from sqlalchemy.exc import DBAPIError
 
-from finn_book import __version__
+from finn_book import __version__, hangup
 from finn_book.config import Settings, previous_data_dir
 from finn_book.db.contents import peek
 from finn_book.db.engine import BackupChoice, Database, backup_options, read_contents, was_used
@@ -82,6 +82,18 @@ def _reset_stop() -> None:
     _stopping = False
 
 
+def _let_go_of_dead_output() -> None:
+    """What is left in the buffer of a closed terminal would turn the exit status into 120."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is None:  # started with that descriptor closed
+            continue
+        try:
+            stream.flush()
+        except OSError:
+            with open(os.devnull, "w") as nowhere:
+                os.dup2(nowhere.fileno(), stream.fileno())
+
+
 def serve(settings: Settings, quotes: bool) -> None:
     from waitress import create_server
 
@@ -90,6 +102,9 @@ def serve(settings: Settings, quotes: bool) -> None:
 
     provider = _provider(settings, quotes)
     _reset_stop()
+    if hangup.make_ignores_hangup():
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)  # as in `nohup make serve`
+    heeds_hangup = signal.getsignal(signal.SIGHUP) is not signal.SIG_IGN
     for number in _STOP_SIGNALS:
         # nohup and background jobs ignore HUP or INT on purpose.
         if number == signal.SIGTERM or signal.getsignal(number) is not signal.SIG_IGN:
@@ -112,9 +127,11 @@ def serve(settings: Settings, quotes: bool) -> None:
             logging.getLogger(__name__).info(
                 "MyBudget em http://127.0.0.1:%s (dados em %s)", settings.public_port, settings.data_dir
             )
-            while not stop_requested() and serving.is_alive():
+            hung_up = False
+            while not (hung_up or stop_requested()) and serving.is_alive():
                 time.sleep(0.2)
-            crashed = not stop_requested()
+                hung_up = heeds_hangup and hangup.make_was_hung_up()
+            crashed = not (hung_up or stop_requested())
             # Lets writes in flight finish and takes no more, so the last backup really is the last state.
             server.task_dispatcher.shutdown()
     if not automatic.saved_on_stop:
@@ -124,7 +141,10 @@ def serve(settings: Settings, quotes: bool) -> None:
                 f"{NOT_SAVED}: as últimas mudanças ficaram só no banco em {settings.db_path}. "
                 "Veja o erro acima e rode o comando backup.",
                 file=sys.stderr,
+                flush=True,
             )
+    _let_go_of_dead_output()
+    if not automatic.saved_on_stop:
         raise SystemExit(3)
     if crashed:
         raise SystemExit("O servidor parou sozinho. O backup final foi feito.")
