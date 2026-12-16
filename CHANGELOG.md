@@ -7,7 +7,13 @@
   segurando a porta e a trava da pasta de dados. Agora ele percebe que o `make` recebeu o sinal, faz o último
   backup e sai.
 - `nohup make serve` parava ao fechar o terminal com o make do macOS (3.81). Agora continua rodando.
-- Com o terminal já fechado, o app podia sair com código 120 em vez do código certo (3 se o último backup falhou).
+- Ao parar com o terminal já fechado, o app podia sair com código 120 em vez de 0, ou de 3 se o último backup
+  falhou.
+
+### Limites
+- `nohup make serve` só resiste ao fechamento do terminal depois que o app terminou de iniciar.
+- Nada disso vale quando o `make serve` é chamado por outro make.
+- Uma queda ou um erro ao abrir, com o terminal já fechado, ainda pode sair com código 120.
 
 ### Mudou
 - Problemas de segurança são relatados em privado pelo GitHub (veja SECURITY.md).

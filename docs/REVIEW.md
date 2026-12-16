@@ -195,3 +195,7 @@ guard test had no shell in it. It now types the command into real bash and zsh s
 Only a direct parent named make, gmake or gnumake is recognised: a nested make, or another wrapper that keeps a
 hangup to itself, is not. Another program named make that
 leaves SIGHUP at its default would be taken for a hung-up make.
+
+A third pass found no critical, high or medium issue. Its four lows are accepted limits: a terminal closed in the
+first half second of `nohup make serve`, nohup around a nested make, exit 120 on a crash or start-up error with a
+dead terminal, and guard tests that are weaker with GNU make 4, which does not reset an ignored SIGHUP.
